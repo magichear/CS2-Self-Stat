@@ -1,0 +1,80 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --bg: #f4edf8;
+  --card: #ffffff;
+  --border: #e1d4ee;
+  --ct: #4a8ed4;
+  --t: #c49b2a;
+  --rating-high: #27ae60;
+  --rating-mid: #e67e22;
+  --rating-low: #c0392b;
+  --text: #2c2540;
+  --text-secondary: #8b7fa8;
+  --accent: #8e5cb8;
+  --accent-light: #f0e6f7;
+  --radius: 8px;
+  --win: #27ae60;
+  --lose: #c0392b;
+  --sidebar-bg: #f8f3fc;
+  --hover: #f4edf8;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(140, 100, 180, 0.06);
+}
+
+table { width: 100%; border-collapse: collapse; }
+
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+
+th {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+tr:hover td { background: var(--hover); }
+
+.rating { font-weight: 600; }
+.rating.high { color: var(--rating-high); }
+.rating.mid { color: var(--rating-mid); }
+.rating.low { color: var(--rating-low); }
+
+.team-ct { color: var(--ct); font-weight: 600; }
+.team-t { color: var(--t); font-weight: 600; }
+
+.stat-label { font-size: 12px; color: var(--text-secondary); }
+.stat-value { font-size: 28px; font-weight: 700; }
+
+.btn {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btn:hover { border-color: var(--accent); background: var(--accent-light); }
+.btn.active { border-color: var(--accent); background: var(--accent-light); }

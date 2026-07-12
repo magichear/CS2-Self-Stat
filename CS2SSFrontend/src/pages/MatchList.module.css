@@ -1,0 +1,15 @@
+.page { padding: 0; }
+.page h1 { font-size: 24px; margin-bottom: 24px; }
+
+.filters { margin-bottom: 16px; }
+.input {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 14px;
+  width: 200px;
+  outline: none;
+}
+.input:focus { border-color: var(--accent); }

@@ -1,0 +1,6 @@
+.page { padding: 0; }
+
+.header { display: flex; justify-content: space-between; align-items: center; }
+.map { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+.sub { font-size: 13px; color: var(--text-secondary); }
+.score { font-size: 28px; font-weight: 700; }
