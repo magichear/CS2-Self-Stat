@@ -6,6 +6,16 @@ CS2 离线/人机对局数据采集插件 + 统计展示前端。
 
 注：无KAST、残局、多杀等实时数据，event路线暂未走通
 
+<details>
+<summary><b>推荐阅读</b></summary>
+推荐结合Bot增强插件使用：https://github.com/ed0ard/CS2-Bot-Improver
+
+Bot增强插件示范视频：https://www.bilibili.com/video/BV1V2JF66Etf/?spm_id_from=333.1387.homepage.video_card.click&vd_source=f9d96e2e9bcc74d8d63e878479a5cb90
+
+
+不使用人机增强插件时，推荐控制台命令：sv_cheats 1;mp_limitteams 0;mp_autoteambalance false;mp_freezetime 3;sv_auto_adjust_bot_difficulty false;mp_coopmission_bot_difficulty_offset 5;bot_difficulty 5;custom_bot_difficulty 5;bot_kick;bot_add_ct;bot_add_ct;bot_add_ct;bot_add_ct;bot_add_ct;mp_restartgame 1
+</details>
+
 ---
 
 ## 项目结构
