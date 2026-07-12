@@ -100,12 +100,18 @@ npm run build     # 产出 dist/
 将以下脚本保存为 `serve.py` 放在 `CS2SSFrontend/` 目录下：
 
 ```python
-import flask, sqlite3, os, json
+import flask, sqlite3, re
 from pathlib import Path
 
 app = flask.Flask(__name__, static_folder='dist', static_url_path='')
 
 DB = Path.home() / 'Documents' / 'CS2SS' / 'telemetry.db'
+
+def _to_camel(key: str) -> str:
+    return re.sub(r'_([a-z])', lambda m: m.group(1).upper(), key)
+
+def _map_keys(row: dict) -> dict:
+    return {_to_camel(k): v for k, v in row.items()}
 
 def query(sql, params=()):
     conn = sqlite3.connect(str(DB))
@@ -117,7 +123,7 @@ def query(sql, params=()):
 
 @app.route('/api/overview')
 def overview():
-    match_count = query('SELECT COUNT(*) AS count FROM matches WHERE status = \'completed\'')[0]['count']
+    match_count = query("SELECT COUNT(*) AS count FROM matches WHERE status = 'completed'")[0]['count']
     players = query('''
         SELECT mp.steam_id, mp.name, COUNT(DISTINCT mp.match_id) AS matches,
                SUM(mp.total_kills) AS kills, SUM(mp.total_deaths) AS deaths,
@@ -127,12 +133,12 @@ def overview():
         WHERE mp.is_bot = 0 AND m.status = 'completed'
         GROUP BY mp.steam_id
     ''')
-    return flask.jsonify({'matchCount': match_count, 'players': players})
+    return flask.jsonify({'matchCount': match_count, 'players': [_map_keys(p) for p in players]})
 
 @app.route('/api/matches')
 def matches():
-    rows = query('SELECT * FROM matches WHERE status = \'completed\' ORDER BY started_at DESC')
-    return flask.jsonify(rows)
+    rows = query("SELECT * FROM matches WHERE status = 'completed' ORDER BY started_at DESC")
+    return flask.jsonify([_map_keys(r) for r in rows])
 
 @app.route('/api/matches/<int:match_id>')
 def match_detail(match_id):
@@ -146,7 +152,12 @@ def match_detail(match_id):
         WHERE rp.match_id = ? ORDER BY r.round_number, rp.steam_id
     ''', (match_id,))
     match_players = query('SELECT * FROM match_players WHERE match_id = ? ORDER BY total_damage DESC', (match_id,))
-    return flask.jsonify({'match': match[0], 'rounds': rounds, 'roundPlayers': round_players, 'matchPlayers': match_players})
+    return flask.jsonify({
+        'match': _map_keys(match[0]),
+        'rounds': [_map_keys(r) for r in rounds],
+        'roundPlayers': [_map_keys(rp) for rp in round_players],
+        'matchPlayers': [_map_keys(mp) for mp in match_players],
+    })
 
 @app.route('/api/players/<steam_id>')
 def player_detail(steam_id):
@@ -157,7 +168,38 @@ def player_detail(steam_id):
     ''', (steam_id,))
     if not rows:
         return flask.jsonify({'error': 'Not found'}), 404
-    return flask.jsonify({'steamId': steam_id, 'name': rows[0]['name'], 'matches': rows})
+    mapped = [_map_keys(r) for r in rows]
+    total = {
+        'kills': sum(r['total_kills'] for r in rows),
+        'deaths': sum(r['total_deaths'] for r in rows),
+        'assists': sum(r['total_assists'] for r in rows),
+        'damage': sum(r['total_damage'] for r in rows),
+        'headshots': sum(r['total_headshot_kills'] for r in rows),
+        'rounds': sum(r['rounds_played'] for r in rows),
+    }
+    matches_list = [{
+        'matchId': r['match_id'], 'map': r['map'], 'startedAt': r['started_at'],
+        'roundsPlayed': r['rounds_played'], 'ctScore': r['ct_score'], 'tScore': r['t_score'],
+        'team': r['team'], 'totalKills': r['total_kills'], 'totalDeaths': r['total_deaths'],
+        'totalAssists': r['total_assists'], 'totalDamage': r['total_damage'],
+        'totalHeadshotKills': r['total_headshot_kills'], 'score': r['score'], 'money': r['money'],
+    } for r in rows]
+    map_stats = query('''
+        SELECT m.map, COUNT(*) AS matches,
+               SUM(mp.total_kills) AS kills, SUM(mp.total_deaths) AS deaths,
+               SUM(mp.total_assists) AS assists, SUM(mp.total_damage) AS damage,
+               SUM(mp.total_headshot_kills) AS headshots, SUM(m.rounds_played) AS rounds
+        FROM match_players mp JOIN matches m ON m.match_id = mp.match_id
+        WHERE mp.steam_id = ? AND m.status = 'completed'
+        GROUP BY m.map ORDER BY matches DESC
+    ''', (steam_id,))
+    return flask.jsonify({
+        'steamId': steam_id,
+        'name': rows[0]['name'],
+        'total': total,
+        'matches': matches_list,
+        'mapStats': [_map_keys(ms) for ms in map_stats],
+    })
 
 @app.route('/')
 @app.route('/<path:path>')
