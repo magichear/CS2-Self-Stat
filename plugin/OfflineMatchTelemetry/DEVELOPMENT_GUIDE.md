@@ -44,6 +44,7 @@ Windows：
 ```cmd
 make.bat build
 make.bat publish
+make.bat package
 make.bat clean
 ```
 

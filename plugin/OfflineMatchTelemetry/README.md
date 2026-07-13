@@ -130,6 +130,7 @@ LIMIT 20;
 ```cmd
 make.bat build      # Debug 构建
 make.bat publish    # Release 发布并生成 stage/ 部署目录
+make.bat package    # 构建插件、前端和 Rust 启动器，生成仓库根目录 CS2SS/
 make.bat clean      # 删除 bin、obj、stage
 ```
 
