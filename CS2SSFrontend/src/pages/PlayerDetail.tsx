@@ -24,11 +24,17 @@ export default function PlayerDetail() {
         const map = new Map<number, { playerWins: number; opponentWins: number; won: boolean }>();
         for (const detail of details) {
           let pw = 0;
+          let firstTeam: 'CT' | 'T' | undefined;
           for (const r of detail.rounds) {
             const rp = detail.roundPlayers.find(p => p.roundNumber === r.roundNumber && p.steamId === (steamId || configSteamId));
+            firstTeam ??= rp?.team;
             if (rp && rp.team === r.winnerTeam) pw++;
           }
-          const ow = detail.match.roundsPlayed - pw;
+          const hasFixedTeamScore = detail.match.teamAScore + detail.match.teamBScore === detail.match.roundsPlayed;
+          if (hasFixedTeamScore) pw = firstTeam === 'CT' ? detail.match.teamAScore : detail.match.teamBScore;
+          const ow = hasFixedTeamScore
+            ? (firstTeam === 'CT' ? detail.match.teamBScore : detail.match.teamAScore)
+            : detail.match.roundsPlayed - pw;
           map.set(detail.match.matchId, { playerWins: pw, opponentWins: ow, won: pw > ow });
         }
         setPerMatchResults(map);
@@ -51,7 +57,7 @@ export default function PlayerDetail() {
     }).length;
   }
 
-  const avgRating = playerMatches.reduce((sum, m) => sum + calcRating(m.totalKills, m.totalDeaths, m.totalAssists, m.totalDamage, m.totalHeadshotKills, m.roundsPlayed), 0) / Math.max(1, playerMatches.length);
+  const avgRating = playerMatches.reduce((sum, m) => sum + calcRating(m.totalKills, m.totalDeaths, m.totalAssists, m.totalDamage, m.totalHeadshotKills, m.roundsPlayed, m), 0) / Math.max(1, playerMatches.length);
   const winRate = calcWinRate(wins, playerMatches.length);
   const kd = calcKd(total.kills, total.deaths);
 
@@ -69,7 +75,7 @@ export default function PlayerDetail() {
     return {
       ...m,
       index: i + 1,
-      rating: calcRating(m.totalKills, m.totalDeaths, m.totalAssists, m.totalDamage, m.totalHeadshotKills, m.roundsPlayed),
+      rating: calcRating(m.totalKills, m.totalDeaths, m.totalAssists, m.totalDamage, m.totalHeadshotKills, m.roundsPlayed, m),
       playerWins: result?.playerWins ?? 0,
       opponentWins: result?.opponentWins ?? 0,
       won: result?.won ?? false,
@@ -141,7 +147,7 @@ export default function PlayerDetail() {
           </thead>
           <tbody>
             {mapStats.map(ms => {
-              const r = calcRating(ms.kills, ms.deaths, ms.assists, ms.damage, ms.headshots, ms.rounds);
+              const r = calcRating(ms.kills, ms.deaths, ms.assists, ms.damage, ms.headshots, ms.rounds, ms);
               const rcls = r >= 1.1 ? 'high' : r >= 0.9 ? 'mid' : 'low';
               return (
                 <tr key={ms.map}>
@@ -165,7 +171,7 @@ export default function PlayerDetail() {
           </thead>
           <tbody>
             {[...playerMatches].reverse().map(m => {
-              const r = calcRating(m.totalKills, m.totalDeaths, m.totalAssists, m.totalDamage, m.totalHeadshotKills, m.roundsPlayed);
+              const r = calcRating(m.totalKills, m.totalDeaths, m.totalAssists, m.totalDamage, m.totalHeadshotKills, m.roundsPlayed, m);
               const rcls = r >= 1.1 ? 'high' : r >= 0.9 ? 'mid' : 'low';
               const result = perMatchResults.get(m.matchId);
               const pw = result?.playerWins ?? 0;

@@ -20,11 +20,17 @@ export default function RecentMatches({ matches, steamId }: Props) {
         if (!mp) return null!;
 
         let playerWins = 0;
+        let firstTeam: 'CT' | 'T' | undefined;
         for (const r of d.rounds) {
           const rp = d.roundPlayers.find(p => p.roundNumber === r.roundNumber && p.steamId === steamId);
+          firstTeam ??= rp?.team;
           if (rp && rp.team === r.winnerTeam) playerWins++;
         }
-        const opponentWins = d.match.roundsPlayed - playerWins;
+        const hasFixedTeamScore = d.match.teamAScore + d.match.teamBScore === d.match.roundsPlayed;
+        if (hasFixedTeamScore) playerWins = firstTeam === 'CT' ? d.match.teamAScore : d.match.teamBScore;
+        const opponentWins = hasFixedTeamScore
+          ? (firstTeam === 'CT' ? d.match.teamBScore : d.match.teamAScore)
+          : d.match.roundsPlayed - playerWins;
         const won = playerWins > opponentWins;
 
         return {
@@ -36,7 +42,7 @@ export default function RecentMatches({ matches, steamId }: Props) {
           team: '',
           kills: mp.totalKills, deaths: mp.totalDeaths, assists: mp.totalAssists,
           damage: mp.totalDamage, headshotKills: mp.totalHeadshotKills,
-          rating: calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed),
+          rating: calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed, mp),
           adr: calcAdr(mp.totalDamage, d.match.roundsPlayed),
           kd: calcKd(mp.totalKills, mp.totalDeaths),
           kda: calcKda(mp.totalKills, mp.totalDeaths, mp.totalAssists),

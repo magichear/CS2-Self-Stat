@@ -10,6 +10,14 @@ export interface PlayerOverview {
   damage: number;
   headshots: number;
   totalRounds: number;
+  kastRounds: number;
+  tradeKills: number;
+  multikill2: number;
+  multikill3: number;
+  multikill4: number;
+  multikill5: number;
+  clutchAttempts: number;
+  clutchesWon: number;
 }
 
 export interface OverviewResponse {
@@ -26,6 +34,8 @@ export interface MatchSummary {
   roundsPlayed: number;
   ctScore: number;
   tScore: number;
+  teamAScore: number;
+  teamBScore: number;
   status: string;
 }
 
@@ -39,6 +49,8 @@ export interface RoundSummary {
   endReason: number | null;
   ctScore: number;
   tScore: number;
+  teamAScore: number;
+  teamBScore: number;
 }
 
 export interface RoundPlayer {
@@ -61,6 +73,15 @@ export interface RoundPlayer {
   totalDamage: number;
   score: number;
   money: number;
+  kast: boolean;
+  survived: boolean;
+  traded: boolean;
+  tradeKills: number;
+  eventKills: number;
+  multikill: number;
+  clutchAttempt: boolean;
+  clutchWon: boolean;
+  clutchSize: number;
   roundNumber: number;
 }
 
@@ -80,6 +101,14 @@ export interface MatchPlayer {
   totalHeadshotKills: number;
   score: number;
   money: number;
+  kastRounds: number;
+  tradeKills: number;
+  multikill2: number;
+  multikill3: number;
+  multikill4: number;
+  multikill5: number;
+  clutchAttempts: number;
+  clutchesWon: number;
 }
 
 export interface MatchDetailResponse {
@@ -104,6 +133,14 @@ export interface PlayerMatchSummary {
   totalHeadshotKills: number;
   score: number;
   money: number;
+  kastRounds: number;
+  tradeKills: number;
+  multikill2: number;
+  multikill3: number;
+  multikill4: number;
+  multikill5: number;
+  clutchAttempts: number;
+  clutchesWon: number;
 }
 
 export interface MapStat {
@@ -115,6 +152,14 @@ export interface MapStat {
   damage: number;
   headshots: number;
   rounds: number;
+  kastRounds: number;
+  tradeKills: number;
+  multikill2: number;
+  multikill3: number;
+  multikill4: number;
+  multikill5: number;
+  clutchAttempts: number;
+  clutchesWon: number;
 }
 
 export interface PlayerDetailResponse {
@@ -127,6 +172,14 @@ export interface PlayerDetailResponse {
     damage: number;
     headshots: number;
     rounds: number;
+    kastRounds: number;
+    tradeKills: number;
+    multikill2: number;
+    multikill3: number;
+    multikill4: number;
+    multikill5: number;
+    clutchAttempts: number;
+    clutchesWon: number;
   };
   matches: PlayerMatchSummary[];
   mapStats: MapStat[];
