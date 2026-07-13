@@ -33,7 +33,7 @@ npm run dev
 TELEMETRY_DB_PATH=<数据库绝对路径>
 ```
 
-在 `public/config.json` 中配置主视角玩家：
+开发模式下在 `public/config.json` 中配置主视角玩家：
 
 ```json
 {
@@ -50,47 +50,34 @@ npm run build
 npm run lint
 ```
 
-`npm run build` 只生成静态客户端文件。开发环境的 `/api/*` 由 Vite 中间件 `server.ts` 提供；对外分发使用仓库根目录 `CS2SS/serve.py`。
+`npm run build` 只生成静态客户端文件。开发环境的 `/api/*` 由 Vite 中间件 `server.ts` 提供；对外分发由 Rust 启动器内嵌构建产物并提供同样的 API。
 
-## Python 分发
+## Windows 单文件分发
 
-开发机执行：
+在 Windows 主机执行：
 
 ```bash
-npm run build
+cd plugin\OfflineMatchTelemetry
+make.bat package
 ```
 
-将构建后的 `dist/` 同步到仓库已有的 `CS2SS/` 分发目录：
+构建依赖 WSL 内可用的 Node.js、Rust 和 `gcc-mingw-w64-x86-64`，不能只在 Windows 侧安装这些工具。
+
+脚本会生成 `CS2SS/CS2SS.exe` 和插件部署目录 `CS2SS/stage/`。目标电脑双击 EXE，在 GUI 中保存 SteamID64、启动服务并打开浏览器。
+
+配置文件存储在：
 
 ```text
-CS2SS/
-├── dist/
-│   ├── assets/
-│   ├── config.json
-│   └── index.html
-├── serve.py
-├── README.txt
-└── stage/
+%USERPROFILE%\Documents\CS2SS\config.json
 ```
 
-目标电脑执行：
-
-```bash
-pip install flask
-python serve.py
-```
-
-访问 `http://localhost:5173`。可在运行前编辑 `dist/config.json` 指定主视角 SteamID。
-
-`CS2SS/serve.py` 默认读取 `%USERPROFILE%\Documents\CS2SS\telemetry.db`，也接受：
+启动器默认读取 `%USERPROFILE%\Documents\CS2SS\telemetry.db`，也接受：
 
 ```text
 TELEMETRY_DB_PATH=<数据库绝对路径>
-CS2SS_HOST=127.0.0.1
-CS2SS_PORT=5173
 ```
 
-若需要局域网访问，将 `CS2SS_HOST` 设置为 `0.0.0.0`，并自行配置防火墙。
+服务仅监听 `127.0.0.1` 的随机可用端口。关闭 GUI 后服务自动退出。
 
 ## API
 
@@ -198,7 +185,8 @@ rating = 1
 CS2SSFrontend/
 ├── server.ts                 # SQLite 查询与 JSON API
 ├── vite.config.ts            # 注册 API 中间件
-├── public/config.json        # 主视角 SteamID
+├── public/config.json        # 开发模式主视角 SteamID
+├── public/assets/steam-id-guide.png
 └── src/
     ├── api.ts
     ├── rating.ts

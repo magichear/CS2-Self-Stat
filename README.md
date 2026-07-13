@@ -103,7 +103,7 @@ css_omt_status
 
 ## 运行前端
 
-配置 `CS2SSFrontend/public/config.json`：
+开发模式下可配置 `CS2SSFrontend/public/config.json`：
 
 ```json
 {
@@ -114,7 +114,7 @@ css_omt_status
 <details>
 <summary><b>steamId的获取方式</b></summary>
   打开steam，点击首页蓝色的你的用户名，随后用户名下方链接中最后的一串数字就是你的ID
-  <img src="./assets/image.png" alt="效果1" style="max-width: 100%; margin: 8px 0;">
+  <img src="./CS2SSFrontend/public/assets/steam-id-guide.png" alt="SteamID 获取方式" style="max-width: 100%; margin: 8px 0;">
 </details>
 
 开发模式：
@@ -134,28 +134,34 @@ npm run build
 npm run preview
 ```
 
-### 对外分发：Python 服务
+### 对外分发：Windows 启动器
 
-仓库内已有 `CS2SS/` 分发包目录。目标电脑不需要 Node.js 开发环境；开发机更新前端和插件后，应把最新 `dist/` 与插件 `stage/` 同步到该目录。分发结构：
+在 Windows 中执行以下命令，脚本会构建插件和前端，并通过 WSL 将 Rust 启动器交叉编译为 Windows GNU 单文件程序：
+
+```cmd
+cd plugin\OfflineMatchTelemetry
+make.bat package
+```
+
+WSL 内需要预先安装 Node.js、Rust 和 MinGW。确认 `node`、`npm`、`cargo` 可在 WSL 中直接运行，然后执行：
+
+```bash
+sudo apt install gcc-mingw-w64-x86-64
+rustup target add x86_64-pc-windows-gnu
+```
+
+生成的分发目录结构：
 
 ```text
 CS2SS/
-├── dist/
-├── serve.py
+├── CS2SS.exe
 ├── README.txt
 └── stage/
 ```
 
-目标电脑安装 Python 3 和 Flask 后运行：
+目标电脑双击 `CS2SS.exe`，在启动器中控制本地服务并打开浏览器。首次运行时启动器会提示填写 SteamID64，并创建 `%USERPROFILE%\Documents\CS2SS\config.json`。程序默认读取同目录下的 `telemetry.db`；关闭启动器窗口会停止服务。
 
-```bash
-pip install flask
-python serve.py
-```
-
-浏览器访问 `http://localhost:5173`。`CS2SS/serve.py` 同时托管 `dist/` 和当前版本的 `/api/*`，默认读取用户文档目录中的数据库。
-
-注意：单独用静态文件服务器托管 `dist/` 不会提供 `/api/*`；`vite preview` 也不注册开发期 API 中间件。
+前端资源、SQLite 和 HTTP API 均内嵌在 EXE 中，目标电脑不需要安装 Node.js、Python 或 Flask。
 
 前端详细数据模型、路由与 Rating 公式见 [前端 README](CS2SSFrontend/README.md)。
 
@@ -170,7 +176,9 @@ CS2 实体、游戏规则与可用 GameEvent
 OfflineMatchTelemetry
                   │ SQLite WAL
                   ▼
-telemetry.db ──只读──> server.ts JSON API ──> React 前端
+telemetry.db ──只读──> JSON API ──> React 前端
+                    开发：server.ts
+                    分发：Rust 启动器
 ```
 
 ## 开发命令
@@ -180,6 +188,7 @@ telemetry.db ──只读──> server.ts JSON API ──> React 前端
 ```cmd
 make.bat build
 make.bat publish
+make.bat package
 make.bat clean
 ```
 
