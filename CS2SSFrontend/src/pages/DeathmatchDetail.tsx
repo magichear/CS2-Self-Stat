@@ -23,6 +23,21 @@ export default function DeathmatchDetail({ data }: Props) {
   const myLives = data.deathmatchLives.filter(life => life.steamId === steamId);
   const bestLives = [...myLives].sort((a, b) => b.kills - a.kills || b.damage - a.damage || b.durationSeconds - a.durationSeconds).slice(0, 8);
   const ruleset = match.ruleset === 'ffa' ? 'FREE FOR ALL' : match.ruleset === 'team_dm' ? 'TEAM DEATHMATCH' : 'RESPAWN';
+  const best = {
+    score: Math.max(0, ...rows.map(row => row.player.score)),
+    kills: Math.max(0, ...rows.map(row => row.player.totalKills)),
+    deaths: Math.min(...rows.map(row => row.player.totalDeaths)),
+    assists: Math.max(0, ...rows.map(row => row.player.totalAssists)),
+    kd: Math.max(0, ...rows.map(row => row.kd)),
+    kpm: Math.max(0, ...rows.map(row => row.kpm)),
+    dpm: Math.max(0, ...rows.map(row => row.dpm)),
+    hs: Math.max(0, ...rows.map(row => row.hs)),
+    spawns: Math.min(...rows.map(row => row.player.dmSpawnCount)),
+    streak: Math.max(0, ...rows.map(row => row.player.dmMaxKillStreak)),
+    longest: Math.max(0, ...rows.map(row => row.player.dmLongestLifeSeconds)),
+  };
+  const hi = (value: number, maximum: number) => value === maximum && maximum > 0 ? styles.best : undefined;
+  const lo = (value: number, minimum: number) => value === minimum ? styles.best : undefined;
 
   return <div className={styles.page}>
     <button className={styles.back} onClick={() => navigate(-1)}>← 返回比赛列表</button>
@@ -52,12 +67,12 @@ export default function DeathmatchDetail({ data }: Props) {
       <div className={styles.title}><div><span>SESSION LEADERBOARD</span><h2>死斗排名</h2></div>
         <p>死斗不计算竞技 KAST、残局、补枪和回合多杀</p></div>
       <div className={styles.tableScroll}><table>
-        <thead><tr><th>#</th><th>玩家</th><th>Score</th><th>K / D / A</th><th>K/D</th><th>KPM</th><th>DPM</th><th>HS%</th><th>重生</th><th>最长连杀</th><th>最长存活</th></tr></thead>
+        <thead><tr><th>#</th><th>玩家</th><th>Score</th><th>K</th><th>D</th><th>A</th><th>K/D</th><th>KPM</th><th>DPM</th><th>HS%</th><th>重生</th><th>最长连杀</th><th>最长存活</th></tr></thead>
         <tbody>{rows.map(({ player, kd, hs, kpm, dpm }, index) => <tr key={player.steamId} className={player.steamId === steamId ? styles.me : ''}>
           <td><b>{index + 1}</b></td><td><strong>{player.name}</strong>{player.isBot && <small> BOT</small>}</td>
-          <td className={styles.score}>{player.score}</td><td>{player.totalKills} / {player.totalDeaths} / {player.totalAssists}</td>
-          <td>{kd.toFixed(2)}</td><td>{kpm.toFixed(2)}</td><td>{Math.round(dpm)}</td><td>{hs}%</td>
-          <td>{player.dmSpawnCount}</td><td>{player.dmMaxKillStreak}</td><td>{Math.round(player.dmLongestLifeSeconds)}s</td>
+          <td className={`${styles.score} ${hi(player.score, best.score) ?? ''}`}>{player.score}</td><td className={hi(player.totalKills, best.kills)}>{player.totalKills}</td><td className={lo(player.totalDeaths, best.deaths)}>{player.totalDeaths}</td><td className={hi(player.totalAssists, best.assists)}>{player.totalAssists}</td>
+          <td className={hi(kd, best.kd)}>{kd.toFixed(2)}</td><td className={hi(kpm, best.kpm)}>{kpm.toFixed(2)}</td><td className={hi(dpm, best.dpm)}>{Math.round(dpm)}</td><td className={hi(hs, best.hs)}>{hs}%</td>
+          <td className={lo(player.dmSpawnCount, best.spawns)}>{player.dmSpawnCount}</td><td className={hi(player.dmMaxKillStreak, best.streak)}>{player.dmMaxKillStreak}</td><td className={hi(player.dmLongestLifeSeconds, best.longest)}>{Math.round(player.dmLongestLifeSeconds)}s</td>
         </tr>)}</tbody>
       </table></div>
     </section>

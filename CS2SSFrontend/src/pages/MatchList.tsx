@@ -12,7 +12,12 @@ export default function MatchList() {
   const [matches, setMatches] = useState<MatchSummary[]>([]);
   const [playerStats, setPlayerStats] = useState<PlayerMatchStats[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('');
+  const [mapFilter, setMapFilter] = useState('all');
+  const [modeFilter, setModeFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [pageSize, setPageSize] = useState(20);
+  const [page, setPage] = useState(1);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -82,6 +87,8 @@ export default function MatchList() {
     });
   }, [matches, steamId]);
 
+  useEffect(() => setPage(1), [mapFilter, modeFilter, dateFrom, dateTo, pageSize]);
+
   if (loading) return <div className={styles.page}>加载中...</div>;
 
   const formatDate = (iso: string) => {
@@ -89,15 +96,31 @@ export default function MatchList() {
     return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 
-  const filtered = filter ? matches.filter(m => m.map.includes(filter)) : matches;
+  const maps = [...new Set(matches.map(match => match.map))].sort((a, b) => mapLabel(a).localeCompare(mapLabel(b)));
+  const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : Number.NEGATIVE_INFINITY;
+  const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : Number.POSITIVE_INFINITY;
+  const filtered = matches.filter(match => {
+    const timestamp = new Date(match.startedAt).getTime();
+    return (mapFilter === 'all' || match.map === mapFilter)
+      && (modeFilter === 'all' || match.modeFamily === modeFilter)
+      && timestamp >= fromTime && timestamp <= toTime;
+  });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const clearFilters = () => { setMapFilter('all'); setModeFilter('all'); setDateFrom(''); setDateTo(''); };
 
   return (
     <div className={styles.page}>
-      <h1>比赛列表</h1>
+      <div className={styles.heading}><div><span>MATCH ARCHIVE</span><h1>比赛列表</h1></div><b>{filtered.length} / {matches.length} 局</b></div>
       <div className={styles.filters}>
-        <input className={styles.input} placeholder="搜索地图..." value={filter} onChange={e => setFilter(e.target.value)} />
+        <label><span>地图</span><select value={mapFilter} onChange={event => setMapFilter(event.target.value)}><option value="all">全部地图</option>{maps.map(map => <option value={map} key={map}>{mapLabel(map)}</option>)}</select></label>
+        <label><span>模式</span><select value={modeFilter} onChange={event => setModeFilter(event.target.value)}><option value="all">全部模式</option><option value="competitive">竞技</option><option value="deathmatch">死斗</option></select></label>
+        <label><span>开始日期</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => setDateFrom(event.target.value)} /></label>
+        <label><span>结束日期</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => setDateTo(event.target.value)} /></label>
+        <button onClick={clearFilters}>重置</button>
       </div>
-      <table>
+      <div className={styles.tableWrap}><table>
         <thead>
           <tr>
             <th>地图</th>
@@ -111,7 +134,7 @@ export default function MatchList() {
           </tr>
         </thead>
         <tbody>
-          {filtered.map(m => {
+          {paged.map(m => {
             const s = playerStats.find(s => s.matchId === m.matchId);
             if (!s) return null;
             const deathmatch = s.modeFamily === 'deathmatch';
@@ -134,8 +157,13 @@ export default function MatchList() {
               </tr>
             );
           })}
+          {paged.length === 0 && <tr><td colSpan={8} className={styles.empty}>没有符合条件的比赛</td></tr>}
         </tbody>
-      </table>
+      </table></div>
+      <div className={styles.pagination}>
+        <label>每页 <select value={pageSize} onChange={event => setPageSize(Number(event.target.value))}><option value={10}>10</option><option value={20}>20</option><option value={50}>50</option></select></label>
+        <div><button disabled={currentPage <= 1} onClick={() => setPage(1)}>«</button><button disabled={currentPage <= 1} onClick={() => setPage(value => value - 1)}>‹</button><span>第 {currentPage} / {totalPages} 页</span><button disabled={currentPage >= totalPages} onClick={() => setPage(value => value + 1)}>›</button><button disabled={currentPage >= totalPages} onClick={() => setPage(totalPages)}>»</button></div>
+      </div>
     </div>
   );
 }
