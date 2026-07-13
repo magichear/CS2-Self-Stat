@@ -66,6 +66,8 @@ SQLite 使用 WAL 模式，游戏写入期间前端可以读取已提交数据�
 
 ## 安装插件
 
+下载最新release或自行编译：
+
 ```cmd
 cd plugin\OfflineMatchTelemetry
 make.bat publish
@@ -107,6 +109,12 @@ css_omt_status
   "steamId": "7xxxxxxxxxxxxxxxx"
 }
 ```
+
+<details>
+<summary><b>steamId的获取方式</b></summary>
+  打开steam，点击首页蓝色的你的用户名，随后用户名下方链接中最后的一串数字就是你的ID
+  <img src="./assets/image.png" alt="效果1" style="max-width: 100%; margin: 8px 0;">
+</details>
 
 开发模式：
 
