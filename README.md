@@ -32,6 +32,12 @@ sv_cheats 1; mp_limitteams 0; mp_autoteambalance false; mp_freezetime 3; sv_auto
 
 </details>
 
+<details>
+<summary><b>前端效果展示</b></summary>
+  <img src="./assets/image-1.png" alt="效果1" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/image-2.png" alt="效果2" style="max-width: 100%; margin: 8px 0;">
+</details>
+
 ## 项目结构
 
 ```text
