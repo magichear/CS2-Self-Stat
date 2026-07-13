@@ -33,6 +33,10 @@ function hasColumn(db: Database.Database, table: string, column: string): boolea
     .some(info => info.name === column);
 }
 
+function hasTable(db: Database.Database, table: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
+}
+
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));
@@ -45,8 +49,10 @@ function sendError(res: ServerResponse, message: string, status = 500) {
 function apiOverview(_req: IncomingMessage, res: ServerResponse) {
   try {
     const db = openDb();
+    const modeFilter = hasColumn(db, 'matches', 'mode_family') ? "AND m.mode_family = 'competitive'" : '';
 
-    const matchCount = db.prepare(`SELECT COUNT(*) AS count FROM matches WHERE status = 'completed'`).get() as { count: number };
+    const matchCount = db.prepare(`SELECT COUNT(*) AS count FROM matches m WHERE status = 'completed' ${modeFilter}
+      AND EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.match_id)`).get() as { count: number };
 
     const playerStats = db.prepare(`
       SELECT
@@ -69,7 +75,7 @@ function apiOverview(_req: IncomingMessage, res: ServerResponse) {
         SUM(m.rounds_played) AS total_rounds
       FROM match_players mp
       JOIN matches m ON m.match_id = mp.match_id
-      WHERE mp.is_bot = 0 AND m.status = 'completed'
+       WHERE mp.is_bot = 0 AND m.status = 'completed' ${modeFilter}
       GROUP BY mp.steam_id
     `).all() as PlayerStatsRow[];
 
@@ -104,11 +110,14 @@ function apiMatches(_req: IncomingMessage, res: ServerResponse) { void _req;
   try {
     const db = openDb();
     const hasFixedScores = hasColumn(db, 'matches', 'team_a_score');
+    const hasMode = hasColumn(db, 'matches', 'mode_family');
     const matches = db.prepare(`
       SELECT match_id, map, started_at, ended_at, end_reason,
              rounds_played, ct_score, t_score,
-             ${hasFixedScores ? 'team_a_score, team_b_score' : '0 AS team_a_score, 0 AS team_b_score'}, status
-      FROM matches WHERE status = 'completed'
+             ${hasFixedScores ? 'team_a_score, team_b_score' : '0 AS team_a_score, 0 AS team_b_score'},
+             ${hasMode ? 'mode_family, ruleset, game_type, game_mode, duration_seconds' : "'competitive' AS mode_family, 'round_based' AS ruleset, 0 AS game_type, 1 AS game_mode, 0 AS duration_seconds"}, status
+      FROM matches m WHERE status = 'completed'
+        AND EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.match_id)
       ORDER BY started_at DESC
     `).all() as MatchRow[];
 
@@ -123,6 +132,11 @@ function apiMatches(_req: IncomingMessage, res: ServerResponse) { void _req;
       tScore: m.t_score,
       teamAScore: m.team_a_score,
       teamBScore: m.team_b_score,
+      modeFamily: m.mode_family,
+      ruleset: m.ruleset,
+      gameType: m.game_type,
+      gameMode: m.game_mode,
+      durationSeconds: m.duration_seconds,
       status: m.status,
     }));
 
@@ -138,9 +152,13 @@ function apiMatchDetail(_req: IncomingMessage, res: ServerResponse, matchId: num
     const db = openDb();
     const hasMatchFixedScores = hasColumn(db, 'matches', 'team_a_score');
     const hasRoundFixedScores = hasColumn(db, 'rounds', 'team_a_score');
+    const hasMode = hasColumn(db, 'matches', 'mode_family');
+    const hasDmStats = hasColumn(db, 'match_players', 'dm_spawn_count');
+    const hasDmBursts = hasColumn(db, 'match_players', 'dm_burst_5s_2');
 
     const match = db.prepare(`
-      SELECT *, ${hasMatchFixedScores ? 'team_a_score, team_b_score' : '0 AS team_a_score, 0 AS team_b_score'}
+      SELECT *, ${hasMatchFixedScores ? 'team_a_score, team_b_score' : '0 AS team_a_score, 0 AS team_b_score'},
+        ${hasMode ? 'mode_family, ruleset, game_type, game_mode, duration_seconds' : "'competitive' AS mode_family, 'round_based' AS ruleset, 0 AS game_type, 1 AS game_mode, 0 AS duration_seconds"}
       FROM matches WHERE match_id = ?
     `).get(matchId) as MatchRow | undefined;
     if (!match) { db.close(); return sendError(res, 'Match not found', 404); }
@@ -161,8 +179,13 @@ function apiMatchDetail(_req: IncomingMessage, res: ServerResponse, matchId: num
     `).all(matchId) as (RoundPlayerRow & { round_number: number })[];
 
     const matchPlayers = db.prepare(`
-      SELECT * FROM match_players WHERE match_id = ? ORDER BY total_damage DESC
+      SELECT *, ${hasDmStats ? 'dm_spawn_count, dm_completed_lives, dm_max_kill_streak, dm_alive_seconds, dm_longest_life_seconds' : '0 AS dm_spawn_count, 0 AS dm_completed_lives, 0 AS dm_max_kill_streak, 0 AS dm_alive_seconds, 0 AS dm_longest_life_seconds'},
+        ${hasDmBursts ? 'dm_burst_5s_2, dm_burst_5s_3, dm_burst_5s_4, dm_burst_10s_2, dm_burst_10s_3, dm_burst_10s_4' : '0 AS dm_burst_5s_2, 0 AS dm_burst_5s_3, 0 AS dm_burst_5s_4, 0 AS dm_burst_10s_2, 0 AS dm_burst_10s_3, 0 AS dm_burst_10s_4'}
+      FROM match_players WHERE match_id = ? ORDER BY score DESC, total_damage DESC
     `).all(matchId) as MatchPlayerRow[];
+    const deathmatchLives = hasTable(db, 'deathmatch_lives')
+      ? db.prepare('SELECT * FROM deathmatch_lives WHERE match_id = ? ORDER BY steam_id, life_index').all(matchId) as DeathmatchLifeRow[]
+      : [];
 
     db.close();
     json(res, {
@@ -177,6 +200,11 @@ function apiMatchDetail(_req: IncomingMessage, res: ServerResponse, matchId: num
         tScore: match.t_score,
         teamAScore: match.team_a_score,
         teamBScore: match.team_b_score,
+        modeFamily: match.mode_family,
+        ruleset: match.ruleset,
+        gameType: match.game_type,
+        gameMode: match.game_mode,
+        durationSeconds: match.duration_seconds,
         status: match.status,
       },
       rounds: rounds.map(r => ({
@@ -247,6 +275,29 @@ function apiMatchDetail(_req: IncomingMessage, res: ServerResponse, matchId: num
         multikill5: mp.multikill_5,
         clutchAttempts: mp.clutch_attempts,
         clutchesWon: mp.clutches_won,
+        dmSpawnCount: mp.dm_spawn_count,
+        dmCompletedLives: mp.dm_completed_lives,
+        dmMaxKillStreak: mp.dm_max_kill_streak,
+        dmAliveSeconds: mp.dm_alive_seconds,
+        dmLongestLifeSeconds: mp.dm_longest_life_seconds,
+        dmBurst5s2: mp.dm_burst_5s_2,
+        dmBurst5s3: mp.dm_burst_5s_3,
+        dmBurst5s4: mp.dm_burst_5s_4,
+        dmBurst10s2: mp.dm_burst_10s_2,
+        dmBurst10s3: mp.dm_burst_10s_3,
+        dmBurst10s4: mp.dm_burst_10s_4,
+      })),
+      deathmatchLives: deathmatchLives.map(life => ({
+        lifeId: life.life_id,
+        matchId: life.match_id,
+        steamId: life.steam_id,
+        lifeIndex: life.life_index,
+        spawnedAt: life.spawned_at,
+        endedAt: life.ended_at,
+        endKind: life.end_kind,
+        durationSeconds: life.duration_seconds,
+        kills: life.kills,
+        damage: life.damage,
       })),
     });
   } catch (err) {
@@ -257,12 +308,13 @@ function apiMatchDetail(_req: IncomingMessage, res: ServerResponse, matchId: num
 function apiPlayerDetail(_req: IncomingMessage, res: ServerResponse, steamId: string) {
   try {
     const db = openDb();
+    const modeFilter = hasColumn(db, 'matches', 'mode_family') ? "AND m.mode_family = 'competitive'" : '';
 
     const playerMatches = db.prepare(`
       SELECT mp.*, m.map, m.started_at, m.rounds_played, m.ct_score, m.t_score
       FROM match_players mp
       JOIN matches m ON m.match_id = mp.match_id
-      WHERE mp.steam_id = ? AND m.status = 'completed'
+       WHERE mp.steam_id = ? AND m.status = 'completed' ${modeFilter}
       ORDER BY m.started_at DESC
     `).all(steamId) as (MatchPlayerRow & { map: string; started_at: string; rounds_played: number; ct_score: number; t_score: number })[];
 
@@ -303,7 +355,7 @@ function apiPlayerDetail(_req: IncomingMessage, res: ServerResponse, steamId: st
               SUM(mp.multikill_4) AS multikill_4, SUM(mp.multikill_5) AS multikill_5
       FROM match_players mp
       JOIN matches m ON m.match_id = mp.match_id
-      WHERE mp.steam_id = ? AND m.status = 'completed'
+       WHERE mp.steam_id = ? AND m.status = 'completed' ${modeFilter}
       GROUP BY m.map ORDER BY matches DESC
     `).all(steamId) as MapStatRow[];
 
@@ -396,6 +448,7 @@ interface MatchRow {
   match_id: number; map: string; started_at: string; ended_at: string | null;
   end_reason: string | null; rounds_played: number; ct_score: number;
   t_score: number; team_a_score: number; team_b_score: number; status: string;
+  mode_family: string; ruleset: string; game_type: number; game_mode: number; duration_seconds: number;
 }
 interface RoundRow {
   round_id: number; match_id: number; round_number: number; captured_at: string;
@@ -420,6 +473,15 @@ interface MatchPlayerRow {
   total_headshot_kills: number; score: number; money: number; kast_rounds: number;
   trade_kills: number; multikill_2: number; multikill_3: number; multikill_4: number;
   multikill_5: number; clutch_attempts: number; clutches_won: number;
+  dm_spawn_count: number; dm_completed_lives: number; dm_max_kill_streak: number;
+  dm_alive_seconds: number; dm_longest_life_seconds: number;
+  dm_burst_5s_2: number; dm_burst_5s_3: number; dm_burst_5s_4: number;
+  dm_burst_10s_2: number; dm_burst_10s_3: number; dm_burst_10s_4: number;
+}
+interface DeathmatchLifeRow {
+  life_id: number; match_id: number; steam_id: string; life_index: number;
+  spawned_at: string; ended_at: string; end_kind: string;
+  duration_seconds: number; kills: number; damage: number;
 }
 interface PlayerStatsRow {
   steam_id: string; name: string; matches: number; kills: number;

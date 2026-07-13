@@ -105,7 +105,9 @@ stage 只包含插件与 SQLite 依赖，不包含 `CounterStrikeSharp.API.dll`�
 - 换边时逐 tick 同步队伍；只有双方完整、人数相等且全部复活后才启用该回合残局判定。
 - Team A 为首回合 CT 队伍，Team B 为首回合 T 队伍，用于跨换边固定比分。
 
-这套逻辑针对经典、无重生的双方回合制竞技模式，不适用于死亡竞赛。
+竞技状态机针对经典、无重生的双方回合制模式。死斗使用独立的连续会话状态机，不复用 KAST、补枪、残局或回合多杀。
+
+死斗模式检测读取 `game_type`、`game_mode`、`mp_respawn_on_death_t/ct`、`mp_teammates_are_enemies` 和 `mp_dm_teammode`。模式元数据写入 `matches`，生命级聚合写入 `match_players` 的 `dm_*` 字段。
 
 ## 数据库
 
