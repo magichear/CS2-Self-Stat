@@ -35,8 +35,12 @@ sv_cheats 1; mp_limitteams 0; mp_autoteambalance false; mp_freezetime 3; sv_auto
 
 <details>
 <summary><b>前端效果展示</b></summary>
-  <img src="./assets/image-1.png" alt="效果1" style="max-width: 100%; margin: 8px 0;">
-  <img src="./assets/image-2.png" alt="效果2" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/image.png" alt="效果0" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/image-1.png" alt="效果01" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/7c79629de6414a5f063462ac62c4c10c.png" alt="效果1" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/34ece4cb585acc63a6d1a747d75adeff.png" alt="效果2" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/308efef3e033775fb6cbcc9d0a07dc5a.png" alt="效果3" style="max-width: 100%; margin: 8px 0;">
+  <img src="./assets/0b8e74019db783a2d4be33ea3af9dcc9.png" alt="效果4" style="max-width: 100%; margin: 8px 0;">
 </details>
 
 ## 项目结构
