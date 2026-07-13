@@ -27,6 +27,22 @@ export default function MatchList() {
         const mp = d.matchPlayers.find(p => p.steamId === steamId);
         if (!mp) continue;
 
+        if (d.match.modeFamily === 'deathmatch') {
+          const minutes = Math.max(1 / 60, d.match.durationSeconds / 60);
+          stats.push({
+            matchId: d.match.matchId, map: d.match.map, startedAt: d.match.startedAt,
+            roundsPlayed: 0, ctScore: 0, tScore: 0, team: mp.team,
+            kills: mp.totalKills, deaths: mp.totalDeaths, assists: mp.totalAssists,
+            damage: mp.totalDamage, headshotKills: mp.totalHeadshotKills,
+            rating: 0, adr: mp.totalDamage / minutes, kd: calcKd(mp.totalKills, mp.totalDeaths),
+            kda: calcKda(mp.totalKills, mp.totalDeaths, mp.totalAssists),
+            kpr: mp.totalKills / minutes, dpr: mp.totalDeaths / minutes, apr: mp.totalAssists / minutes,
+            hsPct: calcHsPct(mp.totalHeadshotKills, mp.totalKills), playerWins: 0, opponentWins: 0,
+            won: false, modeFamily: 'deathmatch', score: mp.score, durationSeconds: d.match.durationSeconds,
+          });
+          continue;
+        }
+
         let playerWins = 0;
         let firstTeam: 'CT' | 'T' | undefined;
         for (const r of d.rounds) {
@@ -59,6 +75,7 @@ export default function MatchList() {
           hsPct: calcHsPct(mp.totalHeadshotKills, mp.totalKills),
           playerWins, opponentWins,
           won: playerWins > opponentWins,
+          modeFamily: 'competitive',
         });
       }
       setPlayerStats(stats);
@@ -97,21 +114,22 @@ export default function MatchList() {
           {filtered.map(m => {
             const s = playerStats.find(s => s.matchId === m.matchId);
             if (!s) return null;
+            const deathmatch = s.modeFamily === 'deathmatch';
             const rcls = s.rating >= 1.1 ? 'high' : s.rating >= 0.9 ? 'mid' : 'low';
             return (
               <tr key={m.matchId}>
-                <td>{mapLabel(m.map)}</td>
+                <td>{mapLabel(m.map)} {deathmatch && <small style={{ color: '#df6b35', fontWeight: 800 }}>DM</small>}</td>
                 <td style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{formatDate(m.startedAt)}</td>
                 <td>
-                  <span style={{ color: 'var(--win)', fontWeight: 600 }}>{s.playerWins}</span>
+                  {deathmatch ? <b>{s.score} pts</b> : <><span style={{ color: 'var(--win)', fontWeight: 600 }}>{s.playerWins}</span>
                   <span style={{ color: 'var(--text-secondary)' }}> : </span>
                   <span style={{ color: 'var(--lose)', fontWeight: 600 }}>{s.opponentWins}</span>
-                  <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 600, color: s.won ? 'var(--win)' : 'var(--lose)' }}>{s.won ? 'W' : 'L'}</span>
+                  <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 600, color: s.won ? 'var(--win)' : 'var(--lose)' }}>{s.won ? 'W' : 'L'}</span></>}
                 </td>
-                <td>{m.roundsPlayed}</td>
+                <td>{deathmatch ? `${Math.round((s.durationSeconds ?? 0) / 60)}m` : m.roundsPlayed}</td>
                 <td>{s.kills}/{s.deaths}/{s.assists}</td>
-                <td>{s.adr.toFixed(1)}</td>
-                <td><span className={`rating ${rcls}`}>{s.rating.toFixed(2)}</span></td>
+                <td>{deathmatch ? `${Math.round(s.adr)} DPM` : s.adr.toFixed(1)}</td>
+                <td>{deathmatch ? `${s.kpr.toFixed(2)} KPM` : <span className={`rating ${rcls}`}>{s.rating.toFixed(2)}</span>}</td>
                 <td><button className="btn" onClick={() => navigate(`/matches/${m.matchId}`)}>详情</button></td>
               </tr>
             );

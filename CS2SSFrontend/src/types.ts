@@ -36,6 +36,11 @@ export interface MatchSummary {
   tScore: number;
   teamAScore: number;
   teamBScore: number;
+  modeFamily: 'competitive' | 'deathmatch';
+  ruleset: 'round_based' | 'ffa' | 'team_dm' | 'respawn';
+  gameType: number;
+  gameMode: number;
+  durationSeconds: number;
   status: string;
 }
 
@@ -109,6 +114,30 @@ export interface MatchPlayer {
   multikill5: number;
   clutchAttempts: number;
   clutchesWon: number;
+  dmSpawnCount: number;
+  dmCompletedLives: number;
+  dmMaxKillStreak: number;
+  dmAliveSeconds: number;
+  dmLongestLifeSeconds: number;
+  dmBurst5s2: number;
+  dmBurst5s3: number;
+  dmBurst5s4: number;
+  dmBurst10s2: number;
+  dmBurst10s3: number;
+  dmBurst10s4: number;
+}
+
+export interface DeathmatchLife {
+  lifeId: number;
+  matchId: number;
+  steamId: string;
+  lifeIndex: number;
+  spawnedAt: string;
+  endedAt: string;
+  endKind: 'death' | 'session_end';
+  durationSeconds: number;
+  kills: number;
+  damage: number;
 }
 
 export interface MatchDetailResponse {
@@ -116,6 +145,7 @@ export interface MatchDetailResponse {
   rounds: RoundSummary[];
   roundPlayers: RoundPlayer[];
   matchPlayers: MatchPlayer[];
+  deathmatchLives: DeathmatchLife[];
 }
 
 export interface PlayerMatchSummary {
@@ -211,6 +241,9 @@ export interface PlayerMatchStats {
   playerWins: number;
   opponentWins: number;
   won: boolean;
+  modeFamily?: 'competitive' | 'deathmatch';
+  score?: number;
+  durationSeconds?: number;
 }
 
 export interface PlayerTotals {

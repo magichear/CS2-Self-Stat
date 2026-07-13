@@ -2,7 +2,7 @@
 
 CounterStrikeSharp 独立插件。它在 CS2 离线/人机对局中采集每回合所有玩家的 K/D/A、伤害、爆头、KAST、多杀和残局等数据，并写入用户文档目录下的 SQLite 数据库 `telemetry.db`。
 
-当前插件版本为 `0.6.1`，目标框架为 `.NET 8`，验证环境使用 `CounterStrikeSharp.API 1.0.367`。
+当前插件版本为 `0.8.0`，目标框架为 `.NET 8`，验证环境使用 `CounterStrikeSharp.API 1.0.367`。支持竞技与死斗两种统计模型。
 
 `CS2SSFrontend` 以只读方式读取此数据库并计算派生指标；插件不依赖前端实现。插件写出的 KAST、多杀、补枪和残局属于实时状态机产生的回合级衍生数据，不是原始 GameEvent 明细。
 
@@ -33,6 +33,9 @@ SQLite 的 WAL 模式允许前端在插件运行期间读取已提交数据。�
 | `ct_score` / `t_score` | CT/T 阵营分别赢得的回合数，不代表跨换边的两支队伍比分 |
 | `team_a_score` / `team_b_score` | 固定队伍比分；A 为首回合 CT 队伍，B 为首回合 T 队伍，换边后身份不变 |
 | `status` | `in_progress` 或 `completed` |
+| `mode_family` / `ruleset` | `competitive/round_based` 或 `deathmatch/ffa|team_dm|respawn` |
+| `game_type` / `game_mode` | 会话开始时读取的 CS2 模式编号 |
+| `duration_seconds` | 会话持续秒数 |
 
 ### `rounds`
 
@@ -70,6 +73,12 @@ SQLite 的 WAL 模式允许前端在插件运行期间读取已提交数据。�
 
 每场每名玩家一行，通过 `match_id` 外键关联 `matches`。新增 `kast_rounds`、`multikill_2` 至 `multikill_5`、`trade_kills`、`clutch_attempts` 和 `clutches_won` 汇总字段。插件会为旧数据库自动添加缺失列。
 
+死斗专属字段：`dm_spawn_count`、`dm_completed_lives`、`dm_max_kill_streak`、`dm_alive_seconds`、`dm_longest_life_seconds`，以及 `dm_burst_5s_2/3/4`、`dm_burst_10s_2/3/4`。死斗仍使用基础累计 K/D/A、Damage、爆头和 Score，但竞技事件字段保持 0。
+
+### `deathmatch_lives`
+
+每条死斗生命一行，记录 `life_index`、起止时间、`end_kind`、持续秒数、击杀和伤害。正常死亡的 `end_kind` 为 `death`，会话结束时仍存活则为 `session_end`。
+
 ## 采集策略
 
 - 注册 `EventRoundStart` / `EventRoundEnd` / `EventPlayerDeath` / `EventPlayerSpawn`；标准事件可用时优先使用。
@@ -79,6 +88,16 @@ SQLite 的 WAL 模式允许前端在插件运行期间读取已提交数据。�
 - 换边时玩家队伍和复活状态会分多个 tick 更新。插件会持续同步当前队伍，并只在双方完整、人数相等且全部存活的阵容稳定后启用当回合残局检测，避免产生 5v5 中不可能的 `1v6`、`1v7`。
 - `OnMapStart` 收到空白地图名或 CounterStrikeSharp 的 `"<empty>"` 占位值时直接忽略：不记录日志、不重置状态、不创建或结束比赛。
 - 一局结束时更新 `matches` 的结束时间、最终比分、回合数及状态；已写入的回合与玩家数据通过外键关联到该单局。
+
+## 死斗采集
+
+- 官方死斗通过 `game_type=1`、`game_mode=2` 识别；双方死亡重生均启用时也归入重生类死斗。
+- `mp_teammates_are_enemies=1` 记为 FFA；`mp_dm_teammode=1` 记为团队死斗。
+- 死斗不写入伪造的 `rounds/round_players`，地图上的连续计时过程作为一个会话。
+- 每 tick 跟踪死亡与复活边界，累计生命数、存活时间和每条生命内的最长连杀。
+- 生命明细记录每条生命的击杀、伤害和时长；5 秒/10 秒爆发统计限定在同一条生命内。
+- 地图结束前持续缓存计分板快照，即使玩家实体先于 `OnMapEnd` 销毁也能写入 `match_players`。
+- KAST、补枪、残局和竞技多杀不适用于反复重生模式，因此不计算。
 
 ## 快速功能验证
 

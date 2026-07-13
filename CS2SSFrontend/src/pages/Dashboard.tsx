@@ -7,6 +7,7 @@ import StatCard from '../components/StatCard';
 import RatingTrendChart from '../components/RatingTrendChart';
 import MapPerformanceChart from '../components/MapPerformanceChart';
 import RecentMatches from '../components/RecentMatches';
+import DeathmatchSessions from '../components/DeathmatchSessions';
 import styles from './Dashboard.module.css';
 
 export default function Dashboard() {
@@ -31,6 +32,7 @@ export default function Dashboard() {
   if (!me) return <div className={styles.page}>未找到玩家 {steamId}，请检查 config.json</div>;
 
   const rating = calcRating(me.kills, me.deaths, me.assists, me.damage, me.headshots, me.totalRounds, me);
+  const competitiveMatches = matches.filter(match => match.modeFamily === 'competitive');
   const adr = calcAdr(me.damage, me.totalRounds);
   const kd = calcKd(me.kills, me.deaths);
   const kda = calcKda(me.kills, me.deaths, me.assists);
@@ -64,11 +66,12 @@ export default function Dashboard() {
       </div>
 
       <div className={styles.charts}>
-        <RatingTrendChart matches={matches} steamId={me.steamId} />
-        <MapPerformanceChart matches={matches} steamId={me.steamId} />
+        <RatingTrendChart matches={competitiveMatches} steamId={me.steamId} />
+        <MapPerformanceChart matches={competitiveMatches} steamId={me.steamId} />
       </div>
 
-      <RecentMatches matches={matches} steamId={me.steamId} />
+      <RecentMatches matches={competitiveMatches} steamId={me.steamId} />
+      <DeathmatchSessions matches={matches} steamId={me.steamId} />
     </div>
   );
 }

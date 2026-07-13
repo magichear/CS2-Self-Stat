@@ -8,6 +8,7 @@ import { calcAdr, calcHsPct, calcKast, calcKd, calcRating } from '../rating';
 import { roundEndReasonLabel } from '../reasons';
 import type { MatchDetailResponse, RoundPlayer } from '../types';
 import styles from './MatchDetail.module.css';
+import DeathmatchDetail from './DeathmatchDetail';
 
 const colors = ['#7c5cff', '#20b486', '#ff9f43', '#e05d75', '#3f8efc', '#00a8a8', '#bf6bdb', '#d87b35'];
 
@@ -48,6 +49,7 @@ export default function MatchDetail() {
 
   if (error) return <div className={styles.page}>数据加载失败：{error}</div>;
   if (!data) return <div className={styles.page}>加载中...</div>;
+  if (data.match.modeFamily === 'deathmatch') return <DeathmatchDetail data={data} />;
   const { match, matchPlayers, roundPlayers, rounds } = data;
   const firstRoundNumber = rounds[0]?.roundNumber;
   const initialSide = (playerId: string) => roundPlayers.find(p => p.roundNumber === firstRoundNumber && p.steamId === playerId)?.team;

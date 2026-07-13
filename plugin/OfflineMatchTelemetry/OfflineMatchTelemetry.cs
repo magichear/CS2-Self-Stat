@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -46,9 +47,16 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private long _roundEndEvents;
     private long _deathEvents;
     private long _spawnEvents;
+    private string _modeFamily = "competitive";
+    private string _ruleset = "round_based";
+    private int _gameType;
+    private int _gameMode;
+    private bool _isDeathmatch;
+    private readonly Dictionary<string, DeathmatchPlayerState> _deathmatchState = new();
+    private readonly List<DeathmatchLifeRecord> _deathmatchLives = [];
 
     public override string ModuleName => "OfflineMatchTelemetry";
-    public override string ModuleVersion => "0.6.1";
+    public override string ModuleVersion => "0.8.0";
     public override string ModuleAuthor => "CS2-Self-Stat";
     public override string ModuleDescription => "Offline bot match SQLite telemetry exporter";
 
@@ -90,6 +98,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         try
         {
             BeginMatch();
+            if (_isDeathmatch) return HookResult.Continue;
             _roundStartEvents++;
             _round = GetTotalRoundsPlayed();
             _lastObservedRounds = _round;
@@ -109,6 +118,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         {
             _roundEndEvents++;
             _eventCallbacks++;
+            if (_isDeathmatch) return HookResult.Continue;
             if (_matchActive) WriteRoundSummary(_round, Team(@event.Winner), @event.Reason, "event");
         }
         catch (Exception ex)
@@ -121,8 +131,9 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private HookResult OnPlayerSpawn(EventPlayerSpawn @event, GameEventInfo info)
     {
         _eventCallbacks++;
-        _spawnEvents++;
         var player = @event.Userid;
+        if (_isDeathmatch) return HookResult.Continue;
+        _spawnEvents++;
         if (!_eventRoundActive || !IsPlaying(player)) return HookResult.Continue;
 
         var validPlayer = player!;
@@ -137,9 +148,10 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private HookResult OnPlayerDeath(EventPlayerDeath @event, GameEventInfo info)
     {
         _eventCallbacks++;
-        _deathEvents++;
         try
         {
+            if (_isDeathmatch) return HookResult.Continue;
+            _deathEvents++;
             if (!_eventRoundActive) return HookResult.Continue;
             var victim = @event.Userid;
             if (!IsPlaying(victim)) return HookResult.Continue;
@@ -184,9 +196,11 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
 
     private void OnTick()
     {
+        if (!_matchActive && PlayingPlayers().Any()) BeginMatch();
         try
         {
-            PollLivePlayerEvents();
+            if (_isDeathmatch) PollDeathmatchPlayers();
+            else PollLivePlayerEvents();
         }
         catch (Exception ex)
         {
@@ -195,6 +209,13 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
 
         if (++_tickCounter < PollInterval) return;
         _tickCounter = 0;
+
+        if (_isDeathmatch)
+        {
+            var players = CapturePlayers();
+            if (players.Count > 0) _lastPlayers = players;
+            return;
+        }
 
         try
         {
@@ -232,7 +253,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         {
             var gameRules = GetGameRules();
             var lastRound = GetTotalRoundsPlayed() - 1;
-            if (lastRound >= 0 && lastRound > _lastWrittenRound)
+            if (!_isDeathmatch && lastRound >= 0 && lastRound > _lastWrittenRound)
                 WriteRoundSummary(lastRound,
                     Team(gameRules?.RoundEndWinnerTeam ?? 0),
                     gameRules?.RoundEndReason, "poll");
@@ -254,6 +275,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
 
         _matchStartedAt = DateTimeOffset.UtcNow;
         _matchMap = Server.MapName;
+        DetectMode();
         _currentMatchId = InsertMatch(_matchStartedAt);
         _matchActive = true;
         _ctScore = 0;
@@ -262,15 +284,17 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         _teamBScore = 0;
         _round = 0;
         _prev.Clear();
-        Log("Match {MatchId} started on {Map}", _currentMatchId, Server.MapName);
+        Log("Match {MatchId} started on {Map} mode={Mode} ruleset={Ruleset}",
+            _currentMatchId, Server.MapName, _modeFamily, _ruleset);
     }
 
     private void FinalizeMatch(string endReason)
     {
         if (!_matchActive) return;
 
-        var players = CapturePlayers();
-        if (players.Count == 0) players = _lastPlayers;
+        CachePlayers(CapturePlayers());
+        var players = _lastPlayers;
+        if (_isDeathmatch) CloseActiveDeathmatchLives("session_end");
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
         try
@@ -281,16 +305,18 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                 UPDATE matches
                 SET rounds_played = $roundsPlayed, ended_at = $endedAt, end_reason = $endReason,
                     ct_score = $ctScore, t_score = $tScore,
-                    team_a_score = $teamAScore, team_b_score = $teamBScore, status = 'completed'
+                    team_a_score = $teamAScore, team_b_score = $teamBScore,
+                    duration_seconds = $durationSeconds, status = 'completed'
                 WHERE match_id = $matchId;
                 """;
-            command.Parameters.AddWithValue("$roundsPlayed", CompletedRounds());
+            command.Parameters.AddWithValue("$roundsPlayed", _isDeathmatch ? 0 : CompletedRounds());
             command.Parameters.AddWithValue("$endedAt", DateTimeOffset.UtcNow.ToString("O"));
             command.Parameters.AddWithValue("$endReason", endReason);
             command.Parameters.AddWithValue("$ctScore", _ctScore);
             command.Parameters.AddWithValue("$tScore", _tScore);
             command.Parameters.AddWithValue("$teamAScore", _teamAScore);
             command.Parameters.AddWithValue("$teamBScore", _teamBScore);
+            command.Parameters.AddWithValue("$durationSeconds", Math.Max(0, (int)(DateTimeOffset.UtcNow - _matchStartedAt).TotalSeconds));
             command.Parameters.AddWithValue("$matchId", _currentMatchId);
             command.ExecuteNonQuery();
 
@@ -303,12 +329,18 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                         match_id, steam_id, name, team, is_bot, alive, health, total_kills, total_deaths,
                         total_assists, total_damage, total_headshot_kills, score, money, kast_rounds,
                         multikill_2, multikill_3, multikill_4, multikill_5, trade_kills,
-                        clutch_attempts, clutches_won)
+                        clutch_attempts, clutches_won, dm_spawn_count, dm_completed_lives,
+                        dm_max_kill_streak, dm_alive_seconds, dm_longest_life_seconds,
+                        dm_burst_5s_2, dm_burst_5s_3, dm_burst_5s_4,
+                        dm_burst_10s_2, dm_burst_10s_3, dm_burst_10s_4)
                     VALUES (
                         $matchId, $steamId, $name, $team, $isBot, $alive, $health, $totalKills, $totalDeaths,
                         $totalAssists, $totalDamage, $totalHeadshotKills, $score, $money, $kastRounds,
                         $multikill2, $multikill3, $multikill4, $multikill5, $tradeKills,
-                        $clutchAttempts, $clutchesWon)
+                        $clutchAttempts, $clutchesWon, $dmSpawnCount, $dmCompletedLives,
+                        $dmMaxKillStreak, $dmAliveSeconds, $dmLongestLifeSeconds,
+                        $dmBurst5s2, $dmBurst5s3, $dmBurst5s4,
+                        $dmBurst10s2, $dmBurst10s3, $dmBurst10s4)
                     ON CONFLICT (match_id, steam_id) DO UPDATE SET
                         name = excluded.name, team = excluded.team, is_bot = excluded.is_bot,
                         alive = excluded.alive, health = excluded.health, total_kills = excluded.total_kills,
@@ -318,7 +350,14 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                         multikill_2 = excluded.multikill_2, multikill_3 = excluded.multikill_3,
                         multikill_4 = excluded.multikill_4, multikill_5 = excluded.multikill_5,
                         trade_kills = excluded.trade_kills,
-                        clutch_attempts = excluded.clutch_attempts, clutches_won = excluded.clutches_won;
+                        clutch_attempts = excluded.clutch_attempts, clutches_won = excluded.clutches_won,
+                        dm_spawn_count = excluded.dm_spawn_count, dm_completed_lives = excluded.dm_completed_lives,
+                        dm_max_kill_streak = excluded.dm_max_kill_streak,
+                        dm_alive_seconds = excluded.dm_alive_seconds,
+                        dm_longest_life_seconds = excluded.dm_longest_life_seconds,
+                        dm_burst_5s_2 = excluded.dm_burst_5s_2, dm_burst_5s_3 = excluded.dm_burst_5s_3,
+                        dm_burst_5s_4 = excluded.dm_burst_5s_4, dm_burst_10s_2 = excluded.dm_burst_10s_2,
+                        dm_burst_10s_3 = excluded.dm_burst_10s_3, dm_burst_10s_4 = excluded.dm_burst_10s_4;
                     """;
                 playerCommand.Parameters.AddWithValue("$matchId", _currentMatchId);
                 playerCommand.Parameters.AddWithValue("$steamId", player.SteamId);
@@ -343,7 +382,53 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                 playerCommand.Parameters.AddWithValue("$tradeKills", eventStats.TradeKills);
                 playerCommand.Parameters.AddWithValue("$clutchAttempts", eventStats.ClutchAttempts);
                 playerCommand.Parameters.AddWithValue("$clutchesWon", eventStats.ClutchesWon);
+                var dm = _deathmatchState.GetValueOrDefault(player.SteamId);
+                var aliveSeconds = dm?.AliveSeconds ?? 0;
+                var longestLifeSeconds = dm?.LongestLifeSeconds ?? 0;
+                if (dm is { Alive: true, LifeStartedAt: not null })
+                {
+                    var currentLifeSeconds = Math.Max(0, (DateTimeOffset.UtcNow - dm.LifeStartedAt.Value).TotalSeconds);
+                    aliveSeconds += currentLifeSeconds;
+                    longestLifeSeconds = Math.Max(longestLifeSeconds, currentLifeSeconds);
+                }
+                playerCommand.Parameters.AddWithValue("$dmSpawnCount", dm?.SpawnCount ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmCompletedLives", dm?.CompletedLives ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmMaxKillStreak", dm?.MaxKillStreak ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmAliveSeconds", (int)aliveSeconds);
+                playerCommand.Parameters.AddWithValue("$dmLongestLifeSeconds", (int)longestLifeSeconds);
+                playerCommand.Parameters.AddWithValue("$dmBurst5s2", dm?.Burst5s2 ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmBurst5s3", dm?.Burst5s3 ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmBurst5s4", dm?.Burst5s4 ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmBurst10s2", dm?.Burst10s2 ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmBurst10s3", dm?.Burst10s3 ?? 0);
+                playerCommand.Parameters.AddWithValue("$dmBurst10s4", dm?.Burst10s4 ?? 0);
                 playerCommand.ExecuteNonQuery();
+            }
+            foreach (var life in _deathmatchLives)
+            {
+                using var lifeCommand = connection.CreateCommand();
+                lifeCommand.Transaction = transaction;
+                lifeCommand.CommandText = """
+                    INSERT INTO deathmatch_lives (
+                        match_id, steam_id, life_index, spawned_at, ended_at, end_kind,
+                        duration_seconds, kills, damage)
+                    VALUES ($matchId, $steamId, $lifeIndex, $spawnedAt, $endedAt, $endKind,
+                        $durationSeconds, $kills, $damage)
+                    ON CONFLICT (match_id, steam_id, life_index) DO UPDATE SET
+                        ended_at = excluded.ended_at, end_kind = excluded.end_kind,
+                        duration_seconds = excluded.duration_seconds, kills = excluded.kills,
+                        damage = excluded.damage;
+                    """;
+                lifeCommand.Parameters.AddWithValue("$matchId", _currentMatchId);
+                lifeCommand.Parameters.AddWithValue("$steamId", life.SteamId);
+                lifeCommand.Parameters.AddWithValue("$lifeIndex", life.LifeIndex);
+                lifeCommand.Parameters.AddWithValue("$spawnedAt", life.SpawnedAt.ToString("O"));
+                lifeCommand.Parameters.AddWithValue("$endedAt", life.EndedAt.ToString("O"));
+                lifeCommand.Parameters.AddWithValue("$endKind", life.EndKind);
+                lifeCommand.Parameters.AddWithValue("$durationSeconds", life.DurationSeconds);
+                lifeCommand.Parameters.AddWithValue("$kills", life.Kills);
+                lifeCommand.Parameters.AddWithValue("$damage", life.Damage);
+                lifeCommand.ExecuteNonQuery();
             }
             transaction.Commit();
         }
@@ -447,7 +532,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         }
 
         _lastWrittenRound = round;
-        _lastPlayers = players;
+        CachePlayers(players);
         SnapshotBase();
         _eventRoundActive = false;
         _roundRosterReady = false;
@@ -459,11 +544,16 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO matches (map, started_at, status) VALUES ($map, $startedAt, 'in_progress');
+            INSERT INTO matches (map, started_at, status, mode_family, ruleset, game_type, game_mode)
+            VALUES ($map, $startedAt, 'in_progress', $modeFamily, $ruleset, $gameType, $gameMode);
             SELECT last_insert_rowid();
             """;
         command.Parameters.AddWithValue("$map", _matchMap);
         command.Parameters.AddWithValue("$startedAt", startedAt.ToString("O"));
+        command.Parameters.AddWithValue("$modeFamily", _modeFamily);
+        command.Parameters.AddWithValue("$ruleset", _ruleset);
+        command.Parameters.AddWithValue("$gameType", _gameType);
+        command.Parameters.AddWithValue("$gameMode", _gameMode);
         return Convert.ToInt32(command.ExecuteScalar());
     }
 
@@ -539,11 +629,31 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                 UNIQUE (match_id, steam_id)
             );
             CREATE INDEX IF NOT EXISTS ix_match_players_match_id ON match_players (match_id);
+            CREATE TABLE IF NOT EXISTS deathmatch_lives (
+                life_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                match_id INTEGER NOT NULL REFERENCES matches(match_id),
+                steam_id TEXT NOT NULL,
+                life_index INTEGER NOT NULL,
+                spawned_at TEXT NOT NULL,
+                ended_at TEXT NOT NULL,
+                end_kind TEXT NOT NULL,
+                duration_seconds REAL NOT NULL,
+                kills INTEGER NOT NULL,
+                damage INTEGER NOT NULL,
+                UNIQUE (match_id, steam_id, life_index)
+            );
+            CREATE INDEX IF NOT EXISTS ix_dm_lives_match_player
+                ON deathmatch_lives (match_id, steam_id);
             """;
         command.ExecuteNonQuery();
         AddColumnIfMissing(connection, "round_players", "kast", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "matches", "team_a_score", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "matches", "team_b_score", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "matches", "mode_family", "TEXT NOT NULL DEFAULT 'competitive'");
+        AddColumnIfMissing(connection, "matches", "ruleset", "TEXT NOT NULL DEFAULT 'round_based'");
+        AddColumnIfMissing(connection, "matches", "game_type", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "matches", "game_mode", "INTEGER NOT NULL DEFAULT 1");
+        AddColumnIfMissing(connection, "matches", "duration_seconds", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "rounds", "team_a_score", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "rounds", "team_b_score", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "round_players", "survived", "INTEGER NOT NULL DEFAULT 0");
@@ -562,6 +672,17 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         AddColumnIfMissing(connection, "match_players", "trade_kills", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "match_players", "clutch_attempts", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "match_players", "clutches_won", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_spawn_count", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_completed_lives", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_max_kill_streak", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_alive_seconds", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_longest_life_seconds", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_burst_5s_2", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_burst_5s_3", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_burst_5s_4", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_burst_10s_2", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_burst_10s_3", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "match_players", "dm_burst_10s_4", "INTEGER NOT NULL DEFAULT 0");
     }
 
     private static void AddColumnIfMissing(SqliteConnection connection, string table, string column, string definition)
@@ -625,6 +746,13 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         _tClutch = null;
         _ctClutch = null;
         _eventRoundActive = false;
+        _modeFamily = "competitive";
+        _ruleset = "round_based";
+        _gameType = 0;
+        _gameMode = 1;
+        _isDeathmatch = false;
+        _deathmatchState.Clear();
+        _deathmatchLives.Clear();
     }
 
     private int GetTotalRoundsPlayed() => Utilities
@@ -661,6 +789,13 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         return players;
     }
 
+    private void CachePlayers(IEnumerable<PlayerSnapshot> players)
+    {
+        var cached = _lastPlayers.ToDictionary(player => player.SteamId);
+        foreach (var player in players) cached[player.SteamId] = player;
+        _lastPlayers = [.. cached.Values];
+    }
+
     private void SnapshotBase()
     {
         _prev.Clear();
@@ -683,6 +818,154 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     };
 
     private void Log(string message, params object?[] arguments) => Logger.LogInformation("[OMT] " + message, arguments);
+
+    private void DetectMode()
+    {
+        _gameType = ConVar.Find("game_type")?.GetPrimitiveValue<int>() ?? 0;
+        _gameMode = ConVar.Find("game_mode")?.GetPrimitiveValue<int>() ?? 0;
+        var respawnT = ConVarEnabled("mp_respawn_on_death_t");
+        var respawnCt = ConVarEnabled("mp_respawn_on_death_ct");
+        var teammatesAreEnemies = ConVarEnabled("mp_teammates_are_enemies");
+        var teamDm = ConVarEnabled("mp_dm_teammode");
+
+        _isDeathmatch = _gameType == 1 && _gameMode == 2 || respawnT && respawnCt;
+        if (!_isDeathmatch) return;
+        _modeFamily = "deathmatch";
+        _ruleset = teammatesAreEnemies ? "ffa" : teamDm ? "team_dm" : "respawn";
+    }
+
+    private static bool ConVarEnabled(string name)
+    {
+        var value = ConVar.Find(name)?.StringValue;
+        return value is not null && (value == "1" || bool.TryParse(value, out var enabled) && enabled);
+    }
+
+    private void PollDeathmatchPlayers()
+    {
+        if (!_matchActive) return;
+        var now = DateTimeOffset.UtcNow;
+        var snapshots = CapturePlayers();
+        if (snapshots.Count > 0) CachePlayers(snapshots);
+
+        foreach (var player in PlayingPlayers())
+        {
+            var id = PlayerId(player);
+            var stats = player.ActionTrackingServices?.MatchStats;
+            var kills = stats?.Kills ?? 0;
+            var damage = stats?.Damage ?? 0;
+            var alive = player.PawnIsAlive;
+            if (!_deathmatchState.TryGetValue(id, out var state))
+            {
+                state = new()
+                {
+                    Alive = alive,
+                    LastKills = kills,
+                    LastDamage = damage,
+                    SpawnCount = alive ? 1 : 0,
+                    LifeStartedAt = alive ? now : null,
+                    LifeStartKills = kills,
+                    LifeStartDamage = damage
+                };
+                _deathmatchState[id] = state;
+                continue;
+            }
+
+            var killDelta = Math.Max(0, kills - state.LastKills);
+            if (killDelta > 0 && state.Alive)
+            {
+                state.CurrentKillStreak += killDelta;
+                state.MaxKillStreak = Math.Max(state.MaxKillStreak, state.CurrentKillStreak);
+                for (var i = 0; i < killDelta; i++) RecordDeathmatchKill(state, now);
+            }
+
+            if (!state.Alive && alive)
+            {
+                state.Alive = true;
+                state.SpawnCount++;
+                state.CurrentKillStreak = 0;
+                state.LifeStartedAt = now;
+                state.LifeStartKills = kills;
+                state.LifeStartDamage = damage;
+                ResetDeathmatchBurstWindow(state);
+                _spawnEvents++;
+            }
+            else if (state.Alive && !alive)
+            {
+                state.Alive = false;
+                state.CompletedLives++;
+                state.CurrentKillStreak = 0;
+                if (state.LifeStartedAt is not null)
+                {
+                    var lifeSeconds = Math.Max(0, (now - state.LifeStartedAt.Value).TotalSeconds);
+                    state.AliveSeconds += lifeSeconds;
+                    state.LongestLifeSeconds = Math.Max(state.LongestLifeSeconds, lifeSeconds);
+                    _deathmatchLives.Add(new(id, state.SpawnCount, state.LifeStartedAt.Value, now, "death",
+                        lifeSeconds, Math.Max(0, kills - state.LifeStartKills),
+                        Math.Max(0, damage - state.LifeStartDamage)));
+                }
+                state.LifeStartedAt = null;
+                ResetDeathmatchBurstWindow(state);
+                _deathEvents++;
+            }
+            state.LastKills = kills;
+            state.LastDamage = damage;
+        }
+    }
+
+    private static void RecordDeathmatchKill(DeathmatchPlayerState state, DateTimeOffset now)
+    {
+        if (!state.KillTimes.Any(time => now - time <= TimeSpan.FromSeconds(5))) state.Awarded5s.Clear();
+        if (!state.KillTimes.Any(time => now - time <= TimeSpan.FromSeconds(10))) state.Awarded10s.Clear();
+        state.KillTimes.Add(now);
+        state.KillTimes.RemoveAll(time => now - time > TimeSpan.FromSeconds(10));
+        AwardBurst(state, state.KillTimes.Count(time => now - time <= TimeSpan.FromSeconds(5)), true);
+        AwardBurst(state, state.KillTimes.Count, false);
+    }
+
+    private static void ResetDeathmatchBurstWindow(DeathmatchPlayerState state)
+    {
+        state.KillTimes.Clear();
+        state.Awarded5s.Clear();
+        state.Awarded10s.Clear();
+    }
+
+    private static void AwardBurst(DeathmatchPlayerState state, int count, bool fiveSeconds)
+    {
+        var awarded = fiveSeconds ? state.Awarded5s : state.Awarded10s;
+        if (count < 2 || awarded.Contains(count >= 4 ? 4 : count)) return;
+        var threshold = count >= 4 ? 4 : count;
+        awarded.Add(threshold);
+        if (fiveSeconds)
+        {
+            if (threshold == 2) state.Burst5s2++;
+            else if (threshold == 3) state.Burst5s3++;
+            else state.Burst5s4++;
+        }
+        else
+        {
+            if (threshold == 2) state.Burst10s2++;
+            else if (threshold == 3) state.Burst10s3++;
+            else state.Burst10s4++;
+        }
+    }
+
+    private void CloseActiveDeathmatchLives(string endKind)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (id, state) in _deathmatchState)
+        {
+            if (!state.Alive || state.LifeStartedAt is null) continue;
+            var snapshot = _lastPlayers.FirstOrDefault(player => player.SteamId == id);
+            var lifeSeconds = Math.Max(0, (now - state.LifeStartedAt.Value).TotalSeconds);
+            _deathmatchLives.Add(new(id, state.SpawnCount, state.LifeStartedAt.Value, now, endKind,
+                lifeSeconds, Math.Max(0, (snapshot?.TotalKills ?? state.LastKills) - state.LifeStartKills),
+                Math.Max(0, (snapshot?.TotalDamage ?? state.LastDamage) - state.LifeStartDamage)));
+            state.Alive = false;
+            state.AliveSeconds += lifeSeconds;
+            state.LongestLifeSeconds = Math.Max(state.LongestLifeSeconds, lifeSeconds);
+            state.LifeStartedAt = null;
+        }
+    }
 
     private void CaptureInitialTeams(IEnumerable<CCSPlayerController> players)
     {
@@ -715,7 +998,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         var aliveT = _roundState.Count(x => x.Value.Team == CsTeam.Terrorist && x.Value.Alive);
         var aliveCt = _roundState.Count(x => x.Value.Team == CsTeam.CounterTerrorist && x.Value.Alive);
         var message = $"[OMT] v{ModuleVersion} match={_currentMatchId} round={_round} active={_eventRoundActive} "
-            + $"rosterReady={_roundRosterReady} "
+            + $"mode={_modeFamily}/{_ruleset} rosterReady={_roundRosterReady} "
             + $"events={_eventCallbacks} start={_roundStartEvents} end={_roundEndEvents} "
             + $"death={_deathEvents} spawn={_spawnEvents} tracked={_roundState.Count} alive=T{aliveT}/CT{aliveCt}";
         command.ReplyToCommand(message);
@@ -989,6 +1272,32 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         public int ClutchAttempts { get; set; }
         public int ClutchesWon { get; set; }
     }
+    private sealed class DeathmatchPlayerState
+    {
+        public bool Alive { get; set; }
+        public int LastKills { get; set; }
+        public int LastDamage { get; set; }
+        public int SpawnCount { get; set; }
+        public int CompletedLives { get; set; }
+        public int CurrentKillStreak { get; set; }
+        public int MaxKillStreak { get; set; }
+        public double AliveSeconds { get; set; }
+        public double LongestLifeSeconds { get; set; }
+        public DateTimeOffset? LifeStartedAt { get; set; }
+        public int LifeStartKills { get; set; }
+        public int LifeStartDamage { get; set; }
+        public List<DateTimeOffset> KillTimes { get; } = [];
+        public HashSet<int> Awarded5s { get; } = [];
+        public HashSet<int> Awarded10s { get; } = [];
+        public int Burst5s2 { get; set; }
+        public int Burst5s3 { get; set; }
+        public int Burst5s4 { get; set; }
+        public int Burst10s2 { get; set; }
+        public int Burst10s3 { get; set; }
+        public int Burst10s4 { get; set; }
+    }
+    private record DeathmatchLifeRecord(string SteamId, int LifeIndex, DateTimeOffset SpawnedAt,
+        DateTimeOffset EndedAt, string EndKind, double DurationSeconds, int Kills, int Damage);
     private record PendingTrade(string VictimId, CsTeam VictimTeam, string KillerId, DateTimeOffset At);
     private record UnresolvedDeath(string VictimId, CsTeam VictimTeam, DateTimeOffset At);
     private record ClutchCandidate(string PlayerId, CsTeam Team, int Opponents);
