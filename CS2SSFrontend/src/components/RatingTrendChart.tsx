@@ -19,7 +19,7 @@ export default function RatingTrendChart({ matches, steamId }: Props) {
       setData(details.map((d, i) => {
         const mp = d.matchPlayers.find(p => p.steamId === steamId);
         if (!mp) return { matchId: d.match.matchId, label: `#${i + 1}`, rating: 0 };
-        const rating = calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed);
+        const rating = calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed, mp);
         return { matchId: d.match.matchId, label: `#${i + 1}`, rating };
       }));
     });

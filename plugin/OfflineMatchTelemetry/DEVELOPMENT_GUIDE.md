@@ -1,272 +1,182 @@
-## OfflineMatchTelemetry 开发与运行指南
+# OfflineMatchTelemetry 开发指南
 
-注：非最新技术文档
+## 工程定位
 
----
+`OfflineMatchTelemetry` 是独立的 CounterStrikeSharp 插件项目，目标框架为 `net8.0`。它单独构建、发布和部署，不依赖仓库内其他插件源码。
 
-### 1. 先说结论
-
-`OfflineMatchTelemetry` 应按**单个 C# 插件工程**独立开发、独立编译、独立部署。
-
-它不是一个需要和其他参考插件共同构建的仓库内模块，而是一个最终要被部署到 CS2 插件目录中的独立 CounterStrikeSharp 插件。
-
-最现实的工作路径是：
-
-1. 只维护当前插件自己的 `.csproj`
-2. 只编译当前插件
-3. 把编译结果复制到 CS2 的 `game/csgo/addons/counterstrikesharp/plugins/OfflineMatchTelemetry/` 下测试
-
-### 2. 当前项目结构建议
-
-建议保持最小结构：
+当前实现集中在：
 
 ```text
-plugin/
-  OfflineMatchTelemetry/
-    OfflineMatchTelemetry.csproj
-    OfflineMatchTelemetry.cs
-    TECHNICAL_DESIGN.md
-    DEVELOPMENT_GUIDE.md
-    AGENTS.md
+plugin/OfflineMatchTelemetry/
+├── OfflineMatchTelemetry.csproj
+├── OfflineMatchTelemetry.cs
+├── README.md
+├── DEVELOPMENT_GUIDE.md
+├── AGENTS.md
+├── make.bat
+└── NuGet.config
 ```
 
-第一版不要过度拆分。
+插件使用：
 
-如果后续事件模型和输出层变复杂，再逐步拆分为：
+- `CounterStrikeSharp.API 1.0.367`
+- `Microsoft.Data.Sqlite 8.0.11`
+- Windows x64 SQLite 原生库
 
-```text
-OfflineMatchTelemetry/
-  OfflineMatchTelemetry.csproj
-  Plugin/
-  Events/
-  Output/
-  Config/
-```
+API 版本固定用于当前 CS2 测试环境。迁移到其他 CS2 版本时，应同步验证游戏侧 CounterStrikeSharp、gamedata 和 NuGet API 的兼容性。
 
-### 3. 开发环境要求
+## 环境检查
 
-当前最小开发环境：
-
-1. Windows 主机可用的 `.NET SDK 8`
-2. 一份可运行 CounterStrikeSharp 的 CS2 本地环境
-3. 任意顺手的编辑器或 IDE
-
-你不需要额外准备大型 C# 生态，只需要能完成：
-
-- `dotnet build`
-- `dotnet publish`
-- 复制产物到 CS2 目录
-- 启动游戏测试
-
-### 4. 当前主机的已确认环境
-
-已确认 Windows 主机上可用：
-
-- `.NET SDK 8.0.422`
-- `MSBuild 17.11`
-- `win-x64`
-
-因此当前插件应默认使用：
-
-- `TargetFramework: net8.0`
-
-### 5. 插件工程建议
-
-推荐使用最小 `.csproj` 形态：
-
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>OfflineMatchTelemetry</AssemblyName>
-    <RootNamespace>OfflineMatchTelemetry</RootNamespace>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="CounterStrikeSharp.API" Version="1.0.367" />
-  </ItemGroup>
-</Project>
-```
-
-第一版不要引入额外库，除非确实必要。
-
-### 6. 推荐的第一版实现范围
-
-第一版只实现以下事件即可：
-
-- `ROUND_START`
-- `PLAYER_HURT`
-- `PLAYER_DEATH`
-- `ROUND_END`
-
-并写入单个 `telemetry.db` 中的 `matches`、`rounds`、`round_players` 与 `match_players` 表。
-
-这是最小可闭环版本：
-
-- 能验证事件能否稳定拿到
-- 能验证 `match_id / round` 外键关联
-- 能验证前端是否能按预期读取 SQLite 原始表
-
-### 7. 编译方式
-
-在当前插件目录下，按单个项目编译：
+在 WSL 中开发时先确认环境：
 
 ```bash
-dotnet build OfflineMatchTelemetry.csproj
+uname -a
+pwd
+"/mnt/c/Program Files/dotnet/dotnet.exe" --info
 ```
 
-如果要指定输出目录：
+当前已验证 Windows SDK 包含 .NET 8，项目可从 WSL 调用 Windows `dotnet.exe` 构建。原生 Linux 没有 `dotnet` 时不要假设它可用。
+
+## 构建
+
+Windows：
+
+```cmd
+make.bat build
+make.bat publish
+make.bat clean
+```
+
+等价命令：
 
 ```bash
-dotnet build OfflineMatchTelemetry.csproj -o ./build-out
+dotnet build OfflineMatchTelemetry.csproj -c Debug
+dotnet publish OfflineMatchTelemetry.csproj -c Release
 ```
 
-如果要生成更适合分发的产物：
+`publish` 后 MSBuild 的 `StageForGameDeploy` target 会生成：
+
+```text
+stage/game/csgo/addons/counterstrikesharp/plugins/OfflineMatchTelemetry/
+```
+
+stage 只包含插件与 SQLite 依赖，不包含 `CounterStrikeSharp.API.dll`；运行时 API 由游戏侧 CounterStrikeSharp 提供。
+
+## 部署
+
+将 `stage/` 下的内容复制到 CS2 根目录，最终路径为：
+
+```text
+<CS2>/game/csgo/addons/counterstrikesharp/plugins/OfflineMatchTelemetry/
+```
+
+不要只部署 `OfflineMatchTelemetry.dll`。至少还需要发布 target 生成的 `.deps.json`、Microsoft.Data.Sqlite、SQLitePCLRaw 和 `e_sqlite3.dll`。
+
+根据仓库协作约束，自动化工具不应在未经明确授权时修改游戏安装目录。
+
+## 当前采集架构
+
+插件注册以下 CounterStrikeSharp handler/listener：
+
+- `EventRoundStart`
+- `EventRoundEnd`
+- `EventPlayerDeath`
+- `EventPlayerSpawn`
+- `OnMapStart`
+- `OnMapEnd`
+- `OnTick`
+
+当前离线测试环境中，标准 GameEvent handler 没有回调，但 listener、游戏规则和玩家实体读取正常。因此实现采用双路径：
+
+1. 标准 GameEvent 可用时直接更新状态。
+2. GameEvent 不可用时，逐 tick 检测 `PawnIsAlive` 变化，并用 `MatchStats.Kills/Assists` 增量归因。
+3. 每 64 tick 检查 `TotalRoundsPlayed`，作为回合边界与写库兜底。
+
+实体死亡与计分板增量可能不在同一 tick。未立即归因的死亡会等待最多 2 秒；回合结束时再用计分板增量校准个人击杀和助攻。
+
+## 状态机要点
+
+- KAST：击杀、助攻、存活、死亡后 5 秒内被队友补枪，满足任一项即计入。
+- `traded`：被补枪者的回合布尔值。
+- `trade_kills`：补枪者完成补枪的次数。
+- 多杀：有效敌方击杀按单回合统计，2K 至 5K+ 分桶。
+- 残局：己方仅剩一名存活玩家且对方仍有 N 人时进入 1vN。
+- 残局成功：候选人所在阵营获胜，且候选人在回合结束状态仍存活。
+- 换边时逐 tick 同步队伍；只有双方完整、人数相等且全部复活后才启用该回合残局判定。
+- Team A 为首回合 CT 队伍，Team B 为首回合 T 队伍，用于跨换边固定比分。
+
+这套逻辑针对经典、无重生的双方回合制竞技模式，不适用于死亡竞赛。
+
+## 数据库
+
+数据库路径：
+
+```text
+%USERPROFILE%\Documents\CS2SS\telemetry.db
+```
+
+初始化使用 `CREATE TABLE IF NOT EXISTS`，新增列通过 `PRAGMA table_info` 检测后执行 `ALTER TABLE ADD COLUMN`。新增持久化字段时必须：
+
+1. 更新新数据库的建表定义或明确依赖增量列添加。
+2. 为已有数据库调用 `AddColumnIfMissing`。
+3. 更新 INSERT/UPDATE 参数。
+4. 更新插件 README schema。
+5. 更新 `CS2SSFrontend/server.ts` 和 `src/types.ts`。
+
+插件拥有 `matches`、`rounds`、`round_players`、`match_players` 四张表。详细字段见 README。
+
+## 快速验证
+
+启动人机竞技对局后执行：
+
+```text
+css_omt_status
+```
+
+关键字段：
+
+- `events`：真实 GameEvent 回调总数
+- `start/end`：回合 GameEvent 回调数
+- `death/spawn`：包含实体轮询识别的累计死亡/复活次数
+- `tracked`：当前回合状态机玩家数
+- `alive`：状态机中的双方存活数
+- `rosterReady`：阵容是否稳定，是否允许残局判定
+
+当前验证环境中 `events/start/end` 保持 0 是已知现象。验证实体兜底时应观察：
+
+1. 开局后 `tracked=10`、`alive=T5/CT5`、`rosterReady=True`。
+2. 击杀后 `death` 增加，存活数下降。
+3. 回合结束后日志出现 `source=poll` 的 Round 记录。
+4. 数据库中 KAST、多杀、补枪和残局字段符合现场。
+
+日志目录：
+
+```text
+<CS2>/game/csgo/addons/counterstrikesharp/logs/
+```
+
+重点检查 `log-OfflineMatchTelemetry<日期>.txt` 与 `log-cssharp<日期>.txt`。
+
+## 发布前检查
 
 ```bash
-dotnet publish OfflineMatchTelemetry.csproj -c Release -o ./publish
+dotnet build OfflineMatchTelemetry.csproj -c Debug
+dotnet publish OfflineMatchTelemetry.csproj -c Release
+git diff --check
 ```
 
-### 8. 开发形态与最终形态
+确认：
 
-#### 8.1 开发形态
+- 0 compiler errors，理想情况下 0 warnings
+- stage 中包含 8 个插件/SQLite 文件
+- 未把 `CounterStrikeSharp.API.dll` 部署进插件目录
+- 插件版本号与行为变更一致
+- README 中统计定义与 schema 已同步
 
-开发时，它是一个普通 C# 项目，例如：
+## 已知限制
 
-```text
-OfflineMatchTelemetry/
-  OfflineMatchTelemetry.csproj
-  OfflineMatchTelemetry.cs
-  EventModels.cs
-  JsonLineFileSink.cs
-```
-
-或者更小：
-
-```text
-OfflineMatchTelemetry/
-  OfflineMatchTelemetry.csproj
-  OfflineMatchTelemetry.cs
-```
-
-#### 8.2 最终运行形态
-
-最终给游戏使用的是编译产物，而不是源码：
-
-```text
-OfflineMatchTelemetry/
-  OfflineMatchTelemetry.dll
-  OfflineMatchTelemetry.deps.json
-  OfflineMatchTelemetry.pdb
-  其他依赖.dll
-```
-
-然后把整个目录放到：
-
-```text
-CS2/game/csgo/addons/counterstrikesharp/plugins/OfflineMatchTelemetry/
-```
-
-### 9. 调试方式
-
-对当前插件，最实际的调试方式不是复杂调试器，而是：
-
-1. 编译插件
-2. 复制到 CS2 的插件目录
-3. 启动 CS2
-4. 进入 bot 对局
-5. 查看控制台输出、插件日志和 `telemetry.db`
-
-第一阶段主调试手段：
-
-- `Console.WriteLine`
-- CounterStrikeSharp 控制台日志
-- SQLite 表与外键检查
-
-### 10. 部署位置
-
-最终部署目录：
-
-```text
-CS2/game/csgo/addons/counterstrikesharp/plugins/OfflineMatchTelemetry/
-```
-
-例如：
-
-```text
-CS2/game/csgo/addons/counterstrikesharp/plugins/OfflineMatchTelemetry/
-  OfflineMatchTelemetry.dll
-  OfflineMatchTelemetry.deps.json
-  OfflineMatchTelemetry.pdb
-```
-
-### 11. 运行要求
-
-默认仍以离线本地测试环境为主。
-
-通常应准备：
-
-- CounterStrikeSharp 可运行环境
-- CS2 本地测试环境
-- `-insecure` 启动参数
-
-### 12. 打包方式
-
-#### 12.1 自己调试
-
-通常不需要额外打包。
-
-流程：
-
-- 编译插件
-- 复制 DLL 和依赖到游戏目录
-- 直接测试
-
-#### 12.2 发给别人使用
-
-建议把最终产物目录打包成 zip，例如：
-
-```text
-OfflineMatchTelemetry/
-  OfflineMatchTelemetry.dll
-  依赖项...
-  README 或 config
-```
-
-然后让使用者把这个目录复制到：
-
-```text
-game/csgo/addons/counterstrikesharp/plugins/
-```
-
-### 13. 推荐的实际开发路线
-
-推荐路线如下：
-
-1. 先新建最小 `OfflineMatchTelemetry.csproj`
-2. 第一版只接 `ROUND_START / PLAYER_HURT / PLAYER_DEATH / ROUND_END`
-3. 写入 SQLite 原始数据表
-4. 每次改动后只重新编译当前插件
-5. 将产物复制到 CS2 插件目录测试
-6. 拿真实 bot 对局验证输出字段是否足够支撑后续个人表现计算
-
-### 14. 与后续分析程序的关系
-
-后续 `Go / Python` 消费程序不应依赖插件源码结构，只依赖插件输出的数据格式。
-
-理想边界是：
-
-- 插件负责稳定写入 SQLite 原始数据表
-- CS2SSFrontend 负责维护派生统计并计算 rating / ADR / KAST / 个人表现
-
-这样后续分析逻辑迭代时，不需要频繁改动 C# 插件。
-
-### 15. 最重要的工程结论
-
-1. `OfflineMatchTelemetry` 是一个独立 CounterStrikeSharp 插件
-2. 它必须先编译，再部署到游戏目录
-3. 它的开发形态是一个普通 C# 项目
-4. 它的最终形态是一组编译产物文件
-5. 外部统计程序应当保持独立，用 Go / Python 等熟悉语言开发
+- 标准 GameEvent 在当前测试环境中不可用，武器、命中部位、开火数和详细道具数据尚不能采集。
+- 世界伤害、自杀和友伤不计为有效敌方击杀或补枪。
+- 2 秒延迟归因在极端同时死亡场景中可能存在歧义。
+- `Unload` 和异常进程退出仍可能留下 `in_progress` 比赛；当前主要依赖地图结束完成比赛。
+- Bot 的合成 SteamID 是否稳定取决于其他插件和游戏环境。

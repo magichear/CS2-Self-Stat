@@ -1,29 +1,29 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --bg: #f4edf8;
+  --bg: #f3f4f7;
   --card: #ffffff;
-  --border: #e1d4ee;
+  --border: #e2e4e9;
   --ct: #4a8ed4;
   --t: #c49b2a;
   --rating-high: #27ae60;
   --rating-mid: #e67e22;
   --rating-low: #c0392b;
-  --text: #2c2540;
-  --text-secondary: #8b7fa8;
-  --accent: #8e5cb8;
-  --accent-light: #f0e6f7;
-  --radius: 8px;
-  --win: #27ae60;
-  --lose: #c0392b;
-  --sidebar-bg: #f8f3fc;
-  --hover: #f4edf8;
+  --text: #1b1e27;
+  --text-secondary: #7b8190;
+  --accent: #7557ed;
+  --accent-light: #eeeafe;
+  --radius: 12px;
+  --win: #159b75;
+  --lose: #d84f68;
+  --sidebar-bg: #fbfbfc;
+  --hover: #f6f6f9;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
-  font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+  font-family: 'Manrope', -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
   background: var(--bg);
   color: var(--text);
@@ -38,7 +38,7 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 20px;
-  box-shadow: 0 1px 3px rgba(140, 100, 180, 0.06);
+  box-shadow: 0 8px 30px rgba(28, 31, 43, 0.045);
 }
 
 table { width: 100%; border-collapse: collapse; }

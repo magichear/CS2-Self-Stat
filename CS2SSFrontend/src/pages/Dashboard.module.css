@@ -1,16 +1,16 @@
-.page { padding: 0; }
-.page h1 { font-size: 24px; margin-bottom: 24px; }
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.charts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 24px;
-}
+.page { display: grid; gap: 24px; }
+.hero { position: relative; overflow: hidden; display: flex; justify-content: space-between; align-items: end; min-height: 190px; padding: 34px; color: #fff; border-radius: 22px; background: linear-gradient(125deg, #151923, #272d3d 62%, #5946b8); box-shadow: 0 24px 60px rgba(28,31,43,.16); }
+.hero::after { content: ''; position: absolute; right: -60px; top: -170px; width: 340px; height: 340px; border: 1px solid rgba(255,255,255,.15); border-radius: 50%; box-shadow: 0 0 0 55px rgba(255,255,255,.025), 0 0 0 110px rgba(255,255,255,.018); }
+.hero h1 { margin-top: 7px; font-size: clamp(34px, 6vw, 58px); line-height: 1; letter-spacing: -.05em; }
+.eyebrow { color: #a99aff; font-size: 10px; font-weight: 900; letter-spacing: .22em; }
+.heroRating { position: relative; z-index: 1; text-align: right; }
+.heroRating small { display: block; color: rgba(255,255,255,.55); font-size: 9px; letter-spacing: .15em; }
+.heroRating strong { font-size: 55px; letter-spacing: -.05em; }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.impactStrip { display: grid; grid-template-columns: repeat(5, 1fr); overflow: hidden; background: var(--card); border: 1px solid var(--border); border-radius: 15px; }
+.impactStrip div { display: flex; align-items: center; justify-content: space-between; padding: 17px 20px; border-left: 1px solid var(--border); }
+.impactStrip div:first-child { border-left: 0; }
+.impactStrip span { color: var(--text-secondary); font-size: 11px; }.impactStrip b { font-size: 20px; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 900px) { .cards { grid-template-columns: repeat(2, 1fr); }.impactStrip { grid-template-columns: repeat(3, 1fr); }.charts { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .hero { min-height: 230px; align-items: start; flex-direction: column; padding: 25px; }.heroRating { text-align: left; }.cards { grid-template-columns: repeat(2, 1fr); gap: 9px; }.impactStrip { grid-template-columns: repeat(2, 1fr); }.impactStrip div { border-bottom: 1px solid var(--border); } }

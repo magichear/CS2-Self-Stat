@@ -2,7 +2,10 @@ const BASE = '/api';
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`API ${res.status}: ${res.statusText}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error || `API ${res.status}: ${res.statusText}`);
+  }
   return res.json();
 }
 

@@ -1,324 +1,196 @@
-# CS2SSFrontend 统计平台 — 规划与设计
+# CS2SSFrontend
 
-## 一、可用数据与可计算指标
+CS2 Self-Stat 的本地统计前端。React 客户端通过 Vite 中间件读取 `telemetry.db`，展示比赛、玩家表现和事件衍生指标。
 
-### 已有原始字段
+## 技术栈
 
-| 表 | 关键字段 |
-|---|---------|
-| `matches` | match_id, map, started_at, ended_at, rounds_played, ct_score, t_score, status |
-| `rounds` | round_id, match_id, round_number, winner_team, end_reason, ct_score, t_score, source |
-| `round_players` | round_id, match_id, steam_id, name, team, is_bot, alive, health, kills, deaths, assists, damage, headshot_kills, total_kills, total_deaths, total_damage, score, money |
-| `match_players` | match_id, steam_id, name, team, is_bot, alive, health, total_kills, total_deaths, total_assists, total_damage, total_headshot_kills, score, money |
+- React 19
+- TypeScript
+- Vite 6
+- React Router 7
+- Recharts
+- CSS Modules
+- `better-sqlite3`，只读访问插件数据库
 
-### 可计算指标
+## 运行
 
-| 指标 | 公式 | 数据来源 |
-|---|------|------|
-| **K/D** | total_kills / max(1, total_deaths) | match_players |
-| **KDA** | (total_kills + total_assists) / max(1, total_deaths) | match_players |
-| **ADR** | total_damage / rounds_played | match_players + matches |
-| **KPR** | total_kills / rounds_played | match_players + matches |
-| **DPR** | total_deaths / rounds_played | match_players + matches |
-| **APR** | total_assists / rounds_played | match_players + matches |
-| **HS%** | total_headshot_kills / max(1, total_kills) × 100 | match_players |
-| **Rating** | 自定义公式（见下） | 综合 |
-| **Win%** | 胜场数 / 总场数 × 100 | rounds.winner_team + round_players.team |
-| **MVP** | rounds 中 score 最高的玩家占比 | round_players.score |
+要求 Node.js 20 或更高版本；当前 `better-sqlite3 12.11.1` 不支持 Node 18。
 
-### 暂不可算指标（缺事件级数据）
-
-| 指标 | 缺失数据 |
-|---|---------|
-### 计分逻辑
-
-- 所有胜/负统计基于 `src/config.ts` 中的真实玩家 SteamID 为**主视角**。
-- 玩家每回合胜 = 该回合玩家所在阵营 == 回合胜方（支持中途换边自动追踪）。
-- 玩家表现按「我方」(与配置玩家同队) /「敌方」(与配置玩家不同队) 分组，基于每回合实际阵营（非快照值）判定。
-- 对局总比分显示: `我方赢X : 敌方赢Y`，回合详情同格式。
-- 回合详情额外展示配置玩家逐回合累计 K、D、伤害、金钱。
-| **KAST** | 无回合存活/trade/assist 事件 |
-| **残局** | 无存活人数时序 |
-| **多杀质量** | 无击杀间死亡记录 |
-| **道具** | 无 GRENADE_THROW / FLASH_PLAYER 事件 |
-| **武器** | 无 WEAPON_FIRE 事件 |
-
-### 自定义 Rating 公式
-
-参考 HLTV 2.0 思路，基于可用数据做减法：
-
-```
-Rating = (KPR × 0.5 + ADR/100 × 0.5 - DPR × 0.2 + APR × 0.1) × 1.5 + 0.2
-```
-
-| 水平 | 参考 Rating |
-|---|:--|
-| 平庸 | ~0.9 |
-| 及格 | ~1.1 |
-| 优秀 | ~1.5 |
-| 统治 | ~2.2 |
-
----
-
-## 二、技术选型
-
-| 层 | 选择 | 理由 |
-|---|---|------|
-| 框架 | React 19（已有） | — |
-| 语言 | TypeScript（已有） | — |
-| 构建 | Vite 6（已有） | — |
-| 路由 | `react-router-dom` v7 | SPA 多页面，数据加载 API |
-| 图表 | `recharts` | React 原生、声明式、CS 风格配色友好 |
-| 样式 | CSS Modules | 零运行时、作用域隔离、不需额外依赖 |
-| SQLite | `better-sqlite3` + Vite 中间件 | 同步 API，Node.js 原生性能 |
-| 统计 DB | 前端可写入独立的 `stats.db` | 缓存派生统计数据，避免重复计算 |
-
-### 数据架构
-
-```text
-telemetry.db          (插件独占写入)
-    │
-    ▼
-Vite 中间件            (读取 SQLite → JSON API)
-    │  GET /api/overview
-    │  GET /api/matches
-    │  GET /api/matches/:id
-    │  GET /api/players/:steamId
-    ▼
-React 前端            (客户端计算 Rating 等 + Recharts 渲染)
-    │
-    ▼ (可选)
-stats.db              (前端维护的派生数据库: 缓存/标注/注释)
-```
-
----
-
-## 三、页面路由与布局
-
-| 路由 | 页面 | 说明 |
-|---|------|------|
-| `/` | 总览仪表盘 | 统计卡片、Rating 趋势、地图表现、最近比赛 |
-| `/matches` | 比赛列表 | 表格 + 筛选（地图、日期、玩家） |
-| `/matches/:id` | 单局详情 | 玩家表格、伤害曲线、经济变化 |
-| `/players/:steamId` | 玩家详情 | 雷达图、比赛历史、趋势、地图对比 |
-
-### 1. 总览仪表盘 `/`
-
-```
-┌──────────────────────────────────────────────────┐
-│  CS2 Self Stat                          [设置]   │
-├──────────┬──────────┬──────────┬──────────────────┤
-│ 总场次   │  胜率    │ Avg      │ Avg              │
-│   12     │  58.3%   │ Rating   │ ADR              │
-│          │          │  1.08    │  87.3            │
-├──────────┴──────────┴──────────┴──────────────────┤
-│  Rating 趋势 (折线图, 按比赛)                      │
-│  ▓▓▓▓▓▓▓░░░░▓▓▓▓▓▓▓▓▓▓░░░                        │
-├──────────────────────────────────────────────────┤
-│  地图表现 (横向柱状图)                             │
-│  de_mirage  ██████████░░░░░░ 1.12  (8场)          │
-│  de_dust2   ████████░░░░░░░░ 0.98  (3场)          │
-│  de_inferno ████████████░░░░ 1.25  (1场)          │
-├──────────────────────────────────────────────────┤
-│  最近比赛                                         │
-│  ┌──────────┬──────┬──────┬──────┬──────┬──────┐  │
-│  │ de_mirage│ 1:12 │ 4/0/1│ 27.5 │ 0%   │ 1.15 │  │
-│  │ de_dust2 │ 8:7  │ 15/15│  89  │ 30%  │ 1.05 │  │
-│  └──────────┴──────┴──────┴──────┴──────┴──────┘  │
-└──────────────────────────────────────────────────┘
-```
-
-### 2. 比赛列表 `/matches`
-
-表格字段：地图 | 日期 | 比分 | 回合数 | K | D | A | ADR | HS% | Rating
-
-筛选器：地图下拉、日期范围、玩家搜索
-
-### 3. 单局详情 `/matches/:id`
-
-```
-┌──────────────────────────────────────────────────┐
-│  ← 返回    de_mirage    13 回合    CT 1 : 12 T   │
-│  2026-07-12 12:23 → 12:29 (6分钟)                 │
-├──────────────────────────────────────────────────┤
-│  玩家表现表格                                      │
-│  # 玩家        K/D/A   ADR   HS%   Rating         │
-│  1 Magichear   4/0/1   27.5   0%   1.15           │
-│  2 rushman     5/13/1  64.0  40%   0.72           │
-│  ...                                              │
-├──────────────────────────────────────────────────┤
-│  逐回合伤害曲线 (多线折线图)                         │
-│  ░░░▓▓▓░░░▓▓▓░░▓▓▓░░░░▓▓▓                         │
-├──────────────────────────────────────────────────┤
-│  经济变化 (折线图, 可选)                             │
-│  ▓▓░░░▓▓▓░░▓▓▓▓░░░░▓▓                             │
-└──────────────────────────────────────────────────┘
-```
-
-### 4. 玩家详情 `/players/:steamId`
-
-- 头像区：名称、SteamID、总场次、胜率
-- 雷达图：Rating / K/D / ADR / KPR / HS% / Win%（六维）
-- 比赛历史表格（同比赛列表，但仅该玩家）
-- Rating 趋势折线图（按比赛）
-- 地图表现对比（横向柱状图）
-
----
-
-## 四、组件树
-
-```text
-App
-├── Layout
-│   ├── Sidebar / TopNav
-│   └── <Outlet />
-│
-├── Dashboard            (/)
-│   ├── StatCard ×4
-│   ├── RatingTrendChart
-│   ├── MapPerformanceChart
-│   └── RecentMatches
-│
-├── MatchList            (/matches)
-│   ├── MatchFilter
-│   └── MatchTable
-│
-├── MatchDetail          (/matches/:id)
-│   ├── MatchHeader
-│   ├── PlayerTable
-│   ├── DamageCurveChart
-│   └── EconomyChart
-│
-└── PlayerDetail         (/players/:steamId)
-    ├── PlayerHeader
-    ├── RadarChart
-    ├── PlayerMatchHistory
-    ├── TrendChart
-    └── MapComparisonChart
-```
-
----
-
-## 五、实施路线
-
-| 阶段 | 内容 | 新增/修改文件 |
-|---|------|------|
-| **P0** | 安装依赖、Vite 中间件读取 SQLite、API 路由 | `server.ts`, `vite.config.ts`, `package.json` |
-| **P1** | 类型定义、数据模型、API 层封装 | `src/types.ts`, `src/api.ts` |
-| **P2** | 全局 CSS 主题、Layout 框架、路由 | `src/index.css`, `src/Layout.tsx`, `src/App.tsx` |
-| **P3** | Dashboard 页面：卡片 + 趋势图 + 地图表现 + 最近比赛 | `src/pages/Dashboard.tsx`, `src/components/StatCard.tsx`, ... |
-| **P4** | 比赛列表页：表格 + 筛选 | `src/pages/MatchList.tsx`, `src/components/MatchFilter.tsx` |
-| **P5** | 单局详情：玩家表格 + 伤害曲线 + 经济图 | `src/pages/MatchDetail.tsx`, `src/components/PlayerTable.tsx`, `src/components/DamageCurveChart.tsx` |
-| **P6** | 玩家详情：雷达图 + 历史 + 趋势 | `src/pages/PlayerDetail.tsx`, `src/components/RadarChart.tsx` |
-
----
-
-## 六、配色与设计规范
-
-### 色彩
-
-| 语义 | 色值 | 用途 |
-|---|------|------|
-| 背景 | `#f4edf8` | 浅紫色页面底色 |
-| 卡片 | `#ffffff` | 面板底色 |
-| 侧边栏 | `#f8f3fc` | 导航背景 |
-| 边框 | `#e1d4ee` | 卡片/表格分割线 |
-| CT | `#4a8ed4` | CT 阵营色 |
-| T | `#c49b2a` | T 阵营色 |
-| 高 Rating | `#27ae60` | ≥ 1.10 |
-| 中 Rating | `#e67e22` | 0.90 ~ 1.10 |
-| 低 Rating | `#c0392b` | < 0.90 |
-| 文字主 | `#2c2540` | 正文 |
-| 文字次 | `#8b7fa8` | 标签/次要信息 |
-| 强调 | `#8e5cb8` | 紫色强调/高亮 |
-| 胜利 | `#27ae60` | 我方胜场 |
-| 失败 | `#c0392b` | 敌方胜场 |
-
-### 字体
-
-```css
-font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-font-size: 14px (正文) / 12px (辅助) / 24px (标题)
-```
-
-### 卡片规范
-
-```css
-.card {
-  background: #1a1a2e;
-  border: 1px solid #2a2a4a;
-  border-radius: 8px;
-  padding: 16px;
-}
-```
-
----
-
-## 七、目录结构
-
-```text
-CS2SSFrontend/
-├── PLAN.md                  # 本文件
-├── package.json
-├── vite.config.ts           # + Vite 中间件（开发环境）
-├── server.ts                # SQLite API 服务（仅 dev server 运行）
-├── tsconfig.json
-├── index.html
-└── src/
-    ├── main.tsx
-    ├── App.tsx              # 路由器
-    ├── index.css            # 全局浅紫主题
-    ├── config.ts            # 玩家 SteamID 配置
-    ├── types.ts             # 类型定义
-    ├── api.ts               # API 请求封装
-    ├── rating.ts            # Rating / K/D / ADR 计算
-    ├── reasons.ts           # 回合结束原因中文映射
-    ├── maps.ts              # 地图名中文映射
-    ├── Layout.tsx
-    ├── Layout.module.css
-    ├── pages/
-    │   ├── Dashboard.tsx
-    │   ├── Dashboard.module.css
-    │   ├── MatchList.tsx
-    │   ├── MatchList.module.css
-    │   ├── MatchDetail.tsx
-    │   ├── MatchDetail.module.css
-    │   ├── PlayerDetail.tsx
-    │   └── PlayerDetail.module.css
-    └── components/
-        ├── StatCard.tsx
-        ├── StatCard.module.css
-        ├── RatingTrendChart.tsx
-        ├── MapPerformanceChart.tsx
-        └── RecentMatches.tsx
-```
-
----
-
-## 八、配置与运行
-
-### 玩家 SteamID
-
-编辑 `public/config.json`，填入真实玩家的 SteamID64：
-
-```json
-{
-  "steamId": "76561198422356846"
-}
-```
-
-所有胜/负统计以该玩家为主视角，支持中途换边自动追踪。
-
-构建后，`config.json` 会复制到 `dist/config.json`，可直接编辑该文件而无需重新构建。
-
-### 启动
-
-```powershell
-cd D:\Code\CS2-Self-Stat\CS2SSFrontend
+```bash
 npm install
 npm run dev
 ```
 
-### 数据库路径
+默认数据库路径：
 
-插件写入 `%USERPROFILE%\Documents\CS2SS\telemetry.db`，前端 `server.ts` 通过 `homedir()` 自动检测同路径，无需手动配置。
+```text
+%USERPROFILE%\Documents\CS2SS\telemetry.db
+```
+
+可通过环境变量覆盖：
+
+```text
+TELEMETRY_DB_PATH=<数据库绝对路径>
+```
+
+在 `public/config.json` 中配置主视角玩家：
+
+```json
+{
+  "steamId": "7xxxxxxxxxxxxxxxx"
+}
+```
+
+修改 `server.ts` 后应重启 `npm run dev`。客户端组件支持 HMR，但服务端中间件不会在所有情况下可靠热重载。
+
+## 构建检查
+
+```bash
+npm run build
+npm run lint
+```
+
+`npm run build` 只生成静态客户端文件。开发环境的 `/api/*` 由 Vite 中间件 `server.ts` 提供；对外分发使用仓库根目录 `CS2SS/serve.py`。
+
+## Python 分发
+
+开发机执行：
+
+```bash
+npm run build
+```
+
+将构建后的 `dist/` 同步到仓库已有的 `CS2SS/` 分发目录：
+
+```text
+CS2SS/
+├── dist/
+│   ├── assets/
+│   ├── config.json
+│   └── index.html
+├── serve.py
+├── README.txt
+└── stage/
+```
+
+目标电脑执行：
+
+```bash
+pip install flask
+python serve.py
+```
+
+访问 `http://localhost:5173`。可在运行前编辑 `dist/config.json` 指定主视角 SteamID。
+
+`CS2SS/serve.py` 默认读取 `%USERPROFILE%\Documents\CS2SS\telemetry.db`，也接受：
+
+```text
+TELEMETRY_DB_PATH=<数据库绝对路径>
+CS2SS_HOST=127.0.0.1
+CS2SS_PORT=5173
+```
+
+若需要局域网访问，将 `CS2SS_HOST` 设置为 `0.0.0.0`，并自行配置防火墙。
+
+## API
+
+| 路由 | 内容 |
+|---|---|
+| `GET /api/overview` | 完成比赛数和真人玩家累计统计 |
+| `GET /api/matches` | 完成比赛列表 |
+| `GET /api/matches/:id` | 比赛、回合、逐回合玩家和整场玩家数据 |
+| `GET /api/players/:steamId` | 玩家历史与地图聚合 |
+
+API 以只读模式打开 SQLite。固定队伍比分列不存在时，服务端返回 0，客户端对旧比赛回退到逐回合胜负计算。
+
+事件统计字段要求数据库经过 `OfflineMatchTelemetry v0.5.1+` 迁移；固定队伍比分来自 `v0.6.0+`。如果数据库缺少事件列，应先启动当前插件让它执行增量迁移。
+
+## 数据字段
+
+### 比赛
+
+- `ctScore/tScore`：CT/T 阵营赢得的回合数
+- `teamAScore/teamBScore`：跨换边固定队伍比分
+- Team A 是首回合 CT 队伍，Team B 是首回合 T 队伍
+
+### 逐回合玩家
+
+- K/D/A、Damage、爆头、累计数据、金钱和存活状态
+- `kast`、`survived`、`traded`
+- `tradeKills`
+- `eventKills`、`multikill`
+- `clutchAttempt`、`clutchWon`、`clutchSize`
+
+`eventKills` 是事件状态机使用的有效敌方击杀。当前测试环境中它主要由实体死亡和计分板增量重建，并不意味着一定来自 `player_death` 回调。
+
+### 整场玩家
+
+- `kastRounds`
+- `tradeKills`
+- `multikill2` 至 `multikill5`
+- `clutchAttempts`、`clutchesWon`
+
+## 指标定义
+
+| 指标 | 定义 |
+|---|---|
+| K/D | `kills / max(1, deaths)` |
+| KDA | `(kills + assists) / max(1, deaths)` |
+| ADR | `damage / rounds` |
+| KPR/DPR/APR | 每回合击杀/死亡/助攻 |
+| HS% | `headshotKills / max(1, kills) * 100` |
+| KAST% | `kastRounds / rounds * 100` |
+| 残局转化 | `clutchesWon / clutchAttempts` |
+
+### Offline Rating 2.0
+
+Rating 以 1.00 作为近似平均基线，并限制在 0 至 3.00：
+
+```text
+rating = 1
+  + (KPR - 0.72) * 0.52
+  + (ADR - 75) / 100 * 0.42
+  - (DPR - 0.68) * 0.32
+  + (APR - 0.18) * 0.14
+  + (KAST - 0.70) * 0.30
+  + tradeRate * 0.16
+  + multikillImpact
+  + clutchImpact
+  + clutchConversion
+```
+
+多杀权重按 2K/3K/4K/5K+ 递增；残局包含成功次数和转化率的小幅加成。该 Rating 是项目自定义指标，不是 HLTV Rating，也不应与第三方平台数值直接比较。
+
+历史比赛若在事件字段引入前采集，这些字段为 0，Rating 会缺少对应加成。
+
+## 页面
+
+| 路由 | 页面 |
+|---|---|
+| `/` | 玩家总览、Rating、KAST、残局、多杀、趋势与最近比赛 |
+| `/matches` | 比赛列表与主视角统计 |
+| `/matches/:id` | 固定队伍比分、竞技表现表、高光、伤害曲线和回合时间线 |
+| `/players/:steamId` | 玩家累计统计、地图表现和比赛历史 |
+
+比赛详情不再从累计计分板 `score` 推断 MVP，因为该方法不能表示真实的单回合 MVP。
+
+## 目录
+
+```text
+CS2SSFrontend/
+├── server.ts                 # SQLite 查询与 JSON API
+├── vite.config.ts            # 注册 API 中间件
+├── public/config.json        # 主视角 SteamID
+└── src/
+    ├── api.ts
+    ├── rating.ts
+    ├── types.ts
+    ├── components/
+    └── pages/
+```
+
+## 已知限制
+
+- 当前前端按整场 `roundsPlayed` 计算每回合指标；中途加入或离开的玩家会产生分母偏差。
+- 历史 schema 的新增列无法还原，只能保留默认值。
+- 当前主包包含 Recharts，Vite 会提示压缩前 bundle 大于 500 kB；这是性能优化项，不影响功能。

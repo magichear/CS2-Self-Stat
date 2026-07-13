@@ -25,7 +25,7 @@ export default function MapPerformanceChart({ matches, steamId }: Props) {
         for (const d of details) {
           const mp = d.matchPlayers.find(p => p.steamId === steamId);
           if (!mp) continue;
-          totalRating += calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed);
+          totalRating += calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed, mp);
           count++;
         }
         return { map: mapLabel(map), rating: count > 0 ? Math.round(totalRating / count * 100) / 100 : 0 };
