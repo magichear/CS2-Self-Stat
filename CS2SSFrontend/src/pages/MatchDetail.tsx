@@ -51,8 +51,14 @@ export default function MatchDetail() {
   if (!data) return <div className={styles.page}>加载中...</div>;
   if (data.match.modeFamily === 'deathmatch') return <DeathmatchDetail data={data} />;
   const { match, matchPlayers, roundPlayers, rounds } = data;
-  const firstRoundNumber = rounds[0]?.roundNumber;
-  const initialSide = (playerId: string) => roundPlayers.find(p => p.roundNumber === firstRoundNumber && p.steamId === playerId)?.team;
+  const firstCompetitiveRoundNumber = rounds.find(round => {
+    const sides = new Set(roundPlayers
+      .filter(player => player.roundNumber === round.roundNumber)
+      .map(player => player.team));
+    return sides.has('T') && sides.has('CT');
+  })?.roundNumber;
+  const initialSide = (playerId: string) => roundPlayers.find(player =>
+    player.roundNumber === firstCompetitiveRoundNumber && player.steamId === playerId)?.team;
   const myInitialSide = initialSide(steamId);
   const hasFixedScore = match.teamAScore + match.teamBScore === match.roundsPlayed;
 

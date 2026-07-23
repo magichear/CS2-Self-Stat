@@ -97,7 +97,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     {
         try
         {
-            BeginMatch();
+            if (!BeginMatch()) return HookResult.Continue;
             if (_isDeathmatch) return HookResult.Continue;
             _roundStartEvents++;
             _round = GetTotalRoundsPlayed();
@@ -196,7 +196,8 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
 
     private void OnTick()
     {
-        if (!_matchActive && PlayingPlayers().Any()) BeginMatch();
+        if (!_matchActive) BeginMatch();
+        if (!_matchActive) return;
         try
         {
             if (_isDeathmatch) PollDeathmatchPlayers();
@@ -220,10 +221,18 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         try
         {
             var roundsPlayed = GetTotalRoundsPlayed();
+            if (_lastObservedRounds >= 0 && roundsPlayed < _lastObservedRounds)
+            {
+                // A finished offline match returns to team selection on the same map. The game
+                // resets this counter before the next selected side begins a new match.
+                FinalizeMatch("ROUND_COUNTER_RESET");
+                ResetMatchState();
+                if (!BeginMatch()) return;
+            }
+
             if (_lastObservedRounds == roundsPlayed) return;
 
             var gameRules = GetGameRules();
-            BeginMatch();
             if (!_eventRoundActive) StartEventRound();
             if (_lastObservedRounds >= 0)
             {
@@ -269,13 +278,15 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         }
     }
 
-    private void BeginMatch()
+    private bool BeginMatch()
     {
-        if (_matchActive || !IsValidMap(Server.MapName)) return;
+        if (_matchActive) return true;
+        if (!IsValidMap(Server.MapName)) return false;
+        DetectMode();
+        if (!_isDeathmatch && !HasBalancedPlayingRoster()) return false;
 
         _matchStartedAt = DateTimeOffset.UtcNow;
         _matchMap = Server.MapName;
-        DetectMode();
         _currentMatchId = InsertMatch(_matchStartedAt);
         _matchActive = true;
         _ctScore = 0;
@@ -286,6 +297,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         _prev.Clear();
         Log("Match {MatchId} started on {Map} mode={Mode} ruleset={Ruleset}",
             _currentMatchId, Server.MapName, _modeFamily, _ruleset);
+        return true;
     }
 
     private void FinalizeMatch(string endReason)
@@ -443,6 +455,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private void WriteRoundSummary(int round, string? winner, int? endReason, string source)
     {
         if (round <= _lastWrittenRound) return;
+        if (!_roundRosterReady) return;
         FinalizeEventRound(winner);
         if (winner == "CT") _ctScore++;
         if (winner == "T") _tScore++;
@@ -1106,6 +1119,13 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private static string PlayerId(CCSPlayerController player) => player.SteamID.ToString();
     private static IEnumerable<CCSPlayerController> PlayingPlayers() => Utilities
         .FindAllEntitiesByDesignerName<CCSPlayerController>("cs_player_controller").Where(IsPlaying);
+    private static bool HasBalancedPlayingRoster()
+    {
+        var players = PlayingPlayers().ToList();
+        var terrorists = players.Count(player => player.Team == CsTeam.Terrorist);
+        var counterTerrorists = players.Count(player => player.Team == CsTeam.CounterTerrorist);
+        return terrorists > 0 && terrorists == counterTerrorists;
+    }
 
     private void PollLivePlayerEvents()
     {
