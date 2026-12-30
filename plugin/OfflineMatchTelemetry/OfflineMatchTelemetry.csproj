@@ -36,6 +36,7 @@
     </ItemGroup>
 
     <Copy SourceFiles="@(StageFiles)" DestinationFolder="$(StageDir)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/../../LICENSE" DestinationFolder="$(StageDir)" />
     <Message Importance="high" Text="[Deploy ready] $(StageDir)" />
   </Target>
 </Project>

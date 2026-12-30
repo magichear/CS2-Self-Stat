@@ -13,3 +13,8 @@ CS2 Self-Stat 分发包
   %USERPROFILE%\Documents\CS2SS\config.json
 
 关闭 CS2SS 启动器窗口会同时停止本地服务。
+
+许可
+----
+
+本项目采用 MIT + No Capture License (MITNC-1.1) 授权，完整条款见同目录 LICENSE。

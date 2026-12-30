@@ -1,4 +1,6 @@
 @echo off
+rem SPDX-License-Identifier: LicenseRef-MITNC-1.1
+rem Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
 rem ----------------------------------------------------------
 rem  Locate dotnet.exe
@@ -109,6 +111,8 @@ if %errorlevel% neq 0 exit /b 1
 xcopy "%~dp0stage" "%PACKAGE%\stage" /e /i /q /y >nul
 if %errorlevel% neq 0 exit /b 1
 copy /y "%LAUNCHER%\README.dist.txt" "%PACKAGE%\README.txt" >nul
+if %errorlevel% neq 0 exit /b 1
+copy /y "%ROOT%\LICENSE" "%PACKAGE%\LICENSE" >nul
 if %errorlevel% neq 0 exit /b 1
 echo [PACKAGE] Done: %PACKAGE%
 exit /b 0

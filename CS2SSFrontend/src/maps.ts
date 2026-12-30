@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 // CS2 地图名 → 中文名映射
 // 数据来源: CS:GO/CS2 官方中文译名
 // https://wiki.biligame.com/csgo/地图概览

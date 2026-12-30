@@ -141,3 +141,7 @@ make.bat clean      # 删除 bin、obj、stage
 ```text
 %USERPROFILE%\Documents\CS2SS\telemetry.db
 ```
+
+## 许可
+
+本项目采用 [MIT + No Capture License (MITNC-1.1)](../../LICENSE) 授权，完整条款见 [`LICENSE`](../../LICENSE)。

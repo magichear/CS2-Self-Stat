@@ -200,3 +200,7 @@ CS2SSFrontend/
 - 当前前端按整场 `roundsPlayed` 计算每回合指标；中途加入或离开的玩家会产生分母偏差。
 - 历史 schema 的新增列无法还原，只能保留默认值。
 - 当前主包包含 Recharts，Vite 会提示压缩前 bundle 大于 500 kB；这是性能优化项，不影响功能。
+
+## 许可
+
+本项目采用 [MIT + No Capture License (MITNC-1.1)](../LICENSE) 授权，完整条款见 [`LICENSE`](../LICENSE)。

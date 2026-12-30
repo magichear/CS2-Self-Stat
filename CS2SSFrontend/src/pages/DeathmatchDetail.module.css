@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: LicenseRef-MITNC-1.1 */
+/* Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE */
 .page { display: grid; gap: 22px; }.back { width: fit-content; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-weight: 700; }
 .hero { position: relative; overflow: hidden; display: flex; justify-content: space-between; align-items: end; min-height: 215px; padding: 38px; border-radius: 22px; color: #fff; background: linear-gradient(125deg,#151923,#283448 58%,#df6b35); box-shadow: 0 22px 60px rgba(28,31,43,.18); }
 .hero::after { content:''; position:absolute; right:-100px; top:-210px; width:430px; height:430px; border:1px solid rgba(255,255,255,.15); border-radius:50%; box-shadow:0 0 0 65px rgba(255,255,255,.03),0 0 0 130px rgba(255,255,255,.02); }

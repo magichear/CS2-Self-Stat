@@ -1,22 +1,11 @@
 # CS2 Self-Stat
 
+> 注：每局游戏结束后，必须退回游戏本体主菜单界面，否则数据无法正常记录（即不要结束一把游戏后在倒计时结束的选边界面续开，这种连续的多把对局可能会被算为同一局而被错误累计）
+欢迎联系我或提PR
+
 面向 CS2 离线/人机竞技对局的本地数据采集与分析工具。
 
 项目由 CounterStrikeSharp 插件和 React 前端组成。插件实时采集每回合玩家快照与事件衍生状态，写入本地 SQLite；前端通过只读 API 展示 Rating、ADR、KAST、多杀、补枪和残局等指标。
-
-## 功能
-
-- 对局、回合、玩家 K/D/A、伤害、爆头、经济和存活快照
-- KAST：击杀、助攻、存活或死亡后被队友补枪
-- 单回合 2K、3K、4K、5K+
-- 补枪关系：`traded` 与 `trade_kills`
-- 1vN 残局机会、残局规模和成功次数
-- 跨换边固定队伍比分
-- Offline Rating 2.0、ADR、K/D、KDA、KPR、HS% 等派生指标
-- 总览、比赛列表、比赛详情、玩家详情与可视化图表
-- 死斗模式独立会话统计：Score、KPM、DPM、生命明细、最长连杀、最长存活和 5s/10s 爆发击杀
-
-当前验证环境的标准 CounterStrikeSharp GameEvent 桥不会回调。插件因此保留标准事件 handler，同时以逐 tick 实体状态和计分板增量作为当前环境的主要采集路径。竞技与死斗采用不同统计语义，数据均来自实时游戏状态，不解析 demo。
 
 <details>
 <summary><b>推荐阅读与 Bot 对局配置</b></summary>
@@ -34,14 +23,52 @@ sv_cheats 1; mp_limitteams 0; mp_autoteambalance false; mp_freezetime 3; sv_auto
 </details>
 
 <details>
-<summary><b>前端效果展示</b></summary>
-  <img src="./assets/image.png" alt="效果0" style="max-width: 100%; margin: 8px 0;">
-  <img src="./assets/image-1.png" alt="效果01" style="max-width: 100%; margin: 8px 0;">
-  <img src="./assets/7c79629de6414a5f063462ac62c4c10c.png" alt="效果1" style="max-width: 100%; margin: 8px 0;">
-  <img src="./assets/34ece4cb585acc63a6d1a747d75adeff.png" alt="效果2" style="max-width: 100%; margin: 8px 0;">
-  <img src="./assets/308efef3e033775fb6cbcc9d0a07dc5a.png" alt="效果3" style="max-width: 100%; margin: 8px 0;">
-  <img src="./assets/0b8e74019db783a2d4be33ea3af9dcc9.png" alt="效果4" style="max-width: 100%; margin: 8px 0;">
+<summary><b>前端效果展示<u>（必读）</u></b></summary>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      首次启动，请填写你的SteamId（完全存储于你本地，全程不联网；其余数据同样均为本地存储）
+      <img src="./assets/image.png" alt="效果0" width="100%">
+    </td>
+    <td align="center" width="50%">
+      后续正常启动
+      <img src="./assets/image-1.png" alt="效果01" width="100%">
+      统计页面首页
+      <img src="./assets/7c79629de6414a5f063462ac62c4c10c.png" alt="效果0" width="100%">
+    </td>
+  </tr>
+</table>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      死斗列表页与详情页
+      <img src="./assets/308efef3e033775fb6cbcc9d0a07dc5a.png" alt="效果0" width="100%">
+      <img src="./assets/0b8e74019db783a2d4be33ea3af9dcc9.png" alt="效果01" width="100%">
+    </td>
+    <td align="center" width="50%">
+      竞技模式（含休闲）详情页，展示得分（及构成）、逐回合等
+      <img src="./assets/34ece4cb585acc63a6d1a747d75adeff.png" alt="效果01" width="100%">
+    </td>
+  </tr>
+</table>
+比赛列表，v6后版本支持删除比赛数据
+<img src="./assets/image_copy.png" alt="效果0" width="100%">
 </details>
+
+## 功能
+
+- 对局、回合、玩家 K/D/A、伤害、爆头、经济和存活快照
+- KAST：击杀、助攻、存活或死亡后被队友补枪
+- 单回合 2K、3K、4K、5K+
+- 补枪关系：`traded` 与 `trade_kills`
+- 1vN 残局机会、残局规模和成功次数
+- 跨换边固定队伍比分
+- Offline Rating 2.0、ADR、K/D、KDA、KPR、HS% 等派生指标
+- 总览、比赛列表、比赛详情、玩家详情与可视化图表
+- 死斗模式独立会话统计：Score、KPM、DPM、生命明细、最长连杀、最长存活和 5s/10s 爆发击杀
+
+当前验证环境的标准 CounterStrikeSharp GameEvent 桥不会回调。插件因此保留标准事件 handler，同时以逐 tick 实体状态和计分板增量作为当前环境的主要采集路径。竞技与死斗采用不同统计语义，数据均来自实时游戏状态，不解析 demo。
+
 
 ## 项目结构
 
@@ -215,4 +242,8 @@ npm run lint
 
 ## 许可
 
-本项目仅供个人学习与参考使用。
+本项目采用 [MIT + No Capture License (MITNC-1.1)](LICENSE) 授权，SPDX 标识为 `LicenseRef-MITNC-1.1`。
+
+`MITNC-1.1` 是 source-available 许可证，不是 OSI 开源许可证；“NC”指 No Capture、其余与 MIT 相同，并不禁止商业使用。具体授权范围、排除对象、安全港和终止条款以 [`LICENSE`](LICENSE) 全文为准。第三方依赖保留各自许可证。
+
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
