@@ -2,7 +2,7 @@
 
 CounterStrikeSharp 独立插件。它在 CS2 离线/人机对局中采集每回合所有玩家的 K/D/A、伤害、爆头、KAST、多杀和残局等数据，并写入用户文档目录下的 SQLite 数据库 `telemetry.db`。
 
-当前插件版本为 `0.8.0`，目标框架为 `.NET 8`，验证环境使用 `CounterStrikeSharp.API 1.0.367`。支持竞技与死斗两种统计模型。
+当前插件版本为 `0.8.3`，目标框架为 `.NET 8`，验证环境使用 `CounterStrikeSharp.API 1.0.367`。支持竞技与死斗两种统计模型。
 
 `CS2SSFrontend` 以只读方式读取此数据库并计算派生指标；插件不依赖前端实现。插件写出的 KAST、多杀、补枪和残局属于实时状态机产生的回合级衍生数据，不是原始 GameEvent 明细。
 
@@ -33,7 +33,7 @@ SQLite 的 WAL 模式允许前端在插件运行期间读取已提交数据。�
 | `ct_score` / `t_score` | CT/T 阵营分别赢得的回合数，不代表跨换边的两支队伍比分 |
 | `team_a_score` / `team_b_score` | 固定队伍比分；A 为首回合 CT 队伍，B 为首回合 T 队伍，换边后身份不变 |
 | `status` | `in_progress` 或 `completed` |
-| `mode_family` / `ruleset` | `competitive/round_based` 或 `deathmatch/ffa|team_dm|respawn` |
+| `mode_family` / `ruleset` | `competitive/round_based`、`competitive/round_based_unbalanced` 或 `deathmatch/ffa|team_dm|respawn` |
 | `game_type` / `game_mode` | 会话开始时读取的 CS2 模式编号 |
 | `duration_seconds` | 会话持续秒数 |
 
@@ -85,7 +85,7 @@ SQLite 的 WAL 模式允许前端在插件运行期间读取已提交数据。�
 - 游戏环境未回调回合事件时，每约一秒轮询 `TotalRoundsPlayed` 作为兜底，仍采集 K/D/A、伤害和玩家快照；同时从 `CCSGameRules.RoundEndWinnerTeam` 与 `RoundEndReason` 读取上一回合胜方与结束原因，比分自动累计。
 - 游戏环境完全不回调 GameEvent 时，插件还会逐 tick 检测玩家存活状态和计分板 K/A 增量，重建死亡、击杀、助攻、KAST、多杀和残局。该路径不包含武器等只有原始事件才提供的字段。
 - 实体死亡与计分板击杀可能在不同 tick 更新；插件会延迟最多 2 秒完成归因，并在回合结束时用计分板增量校准个人击杀和助攻。
-- 换边时玩家队伍和复活状态会分多个 tick 更新。插件会持续同步当前队伍，并只在双方完整、人数相等且全部存活的阵容稳定后启用当回合残局检测，避免产生 5v5 中不可能的 `1v6`、`1v7`。
+- 换边时玩家队伍和复活状态会分多个 tick 更新。插件会持续同步当前队伍，并只在双方至少各有一名玩家且全部存活、阵容稳定后启用当回合残局检测；人数不等的自定义阵容会记为 `round_based_unbalanced`。
 - `OnMapStart` 收到空白地图名或 CounterStrikeSharp 的 `"<empty>"` 占位值时直接忽略：不记录日志、不重置状态、不创建或结束比赛。
 - 一局结束时更新 `matches` 的结束时间、最终比分、回合数及状态；已写入的回合与玩家数据通过外键关联到该单局。
 

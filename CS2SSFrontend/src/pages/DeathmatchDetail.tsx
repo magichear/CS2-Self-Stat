@@ -5,11 +5,12 @@ import { calcHsPct, calcKd } from '../rating';
 import type { MatchDetailResponse } from '../types';
 import styles from './DeathmatchDetail.module.css';
 
-interface Props { data: MatchDetailResponse }
+interface Props { data: MatchDetailResponse; steamId?: string }
 
-export default function DeathmatchDetail({ data }: Props) {
+export default function DeathmatchDetail({ data, steamId: requestedSteamId }: Props) {
   const navigate = useNavigate();
-  const { steamId } = useConfig();
+  const { steamId: configSteamId } = useConfig();
+  const steamId = requestedSteamId ?? configSteamId;
   const { match, matchPlayers } = data;
   const minutes = Math.max(1 / 60, match.durationSeconds / 60);
   const rows = matchPlayers.map(player => ({
@@ -19,8 +20,9 @@ export default function DeathmatchDetail({ data }: Props) {
     kpm: player.totalKills / minutes,
     dpm: player.totalDamage / minutes,
   })).sort((a, b) => b.player.score - a.player.score);
-  const me = rows.find(row => row.player.steamId === steamId);
-  const myLives = data.deathmatchLives.filter(life => life.steamId === steamId);
+  const me = rows.find(row => row.player.steamId === steamId) ?? rows[0];
+  const selectedId = me?.player.steamId ?? steamId;
+  const myLives = data.deathmatchLives.filter(life => life.steamId === selectedId);
   const bestLives = [...myLives].sort((a, b) => b.kills - a.kills || b.damage - a.damage || b.durationSeconds - a.durationSeconds).slice(0, 8);
   const ruleset = match.ruleset === 'ffa' ? 'FREE FOR ALL' : match.ruleset === 'team_dm' ? 'TEAM DEATHMATCH' : 'RESPAWN';
   const best = {
@@ -38,6 +40,16 @@ export default function DeathmatchDetail({ data }: Props) {
   };
   const hi = (value: number, maximum: number) => value === maximum && maximum > 0 ? styles.best : undefined;
   const lo = (value: number, minimum: number) => value === minimum ? styles.best : undefined;
+
+  if (rows.length === 0) {
+    return <div className={styles.page}>
+      <button className={styles.back} onClick={() => navigate(-1)}>← 返回比赛列表</button>
+      <div className={styles.emptyState}>
+        <h1>{mapLabel(match.map)}</h1>
+        <p>这场死斗没有可展示的玩家结算数据。</p>
+      </div>
+    </div>;
+  }
 
   return <div className={styles.page}>
     <button className={styles.back} onClick={() => navigate(-1)}>← 返回比赛列表</button>

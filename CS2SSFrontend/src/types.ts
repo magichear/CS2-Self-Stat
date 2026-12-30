@@ -1,5 +1,7 @@
 // === Response types from API ===
 
+export type MatchResult = 'W' | 'L' | 'D';
+
 export interface PlayerOverview {
   steamId: string;
   name: string;
@@ -37,7 +39,7 @@ export interface MatchSummary {
   teamAScore: number;
   teamBScore: number;
   modeFamily: 'competitive' | 'deathmatch';
-  ruleset: 'round_based' | 'ffa' | 'team_dm' | 'respawn';
+  ruleset: 'round_based' | 'round_based_unbalanced' | 'ffa' | 'team_dm' | 'respawn';
   gameType: number;
   gameMode: number;
   durationSeconds: number;
@@ -96,6 +98,7 @@ export interface MatchPlayer {
   steamId: string;
   name: string;
   team: 'CT' | 'T';
+  initialTeam: 'CT' | 'T';
   isBot: boolean;
   alive: boolean;
   health: number;
@@ -155,7 +158,11 @@ export interface PlayerMatchSummary {
   roundsPlayed: number;
   ctScore: number;
   tScore: number;
+  teamAScore: number;
+  teamBScore: number;
   team: string;
+  initialTeam: string;
+  result: MatchResult | null;
   totalKills: number;
   totalDeaths: number;
   totalAssists: number;
@@ -215,6 +222,76 @@ export interface PlayerDetailResponse {
   mapStats: MapStat[];
 }
 
+export interface MatchWithStats extends MatchSummary {
+  playerTeam: string;
+  playerInitialTeam: string;
+  result: MatchResult | null;
+  playerKills: number;
+  playerDeaths: number;
+  playerAssists: number;
+  playerDamage: number;
+  playerHeadshots: number;
+  playerScore: number;
+  playerKastRounds: number;
+  playerTradeKills: number;
+  playerMk2: number;
+  playerMk3: number;
+  playerMk4: number;
+  playerMk5: number;
+  playerClutchAttempts: number;
+  playerClutchesWon: number;
+  playerDmSpawnCount: number;
+  playerDmMaxKillStreak: number;
+}
+
+export interface DmMapStat {
+  map: string;
+  sessions: number;
+  avgKpm: number;
+  avgDpm: number;
+  avgKd: number;
+  maxStreak: number;
+}
+
+export interface DmSessionPoint {
+  matchId: number;
+  map: string;
+  ruleset: string;
+  kills: number;
+  deaths: number;
+  damage: number;
+  score: number;
+  kpm: number;
+  dpm: number;
+  kd: number;
+  headshotPct: number;
+  streak: number;
+  durationSeconds: number;
+  startedAt: string;
+}
+
+export interface DeathmatchOverviewResponse {
+  sessionCount: number;
+  totalKills: number;
+  totalDeaths: number;
+  totalDamage: number;
+  totalHeadshots: number;
+  totalScore: number;
+  totalSpawns: number;
+  totalAliveSec: number;
+  totalSessionSec: number;
+  maxStreak: number;
+  maxLongestLife: number;
+  totalBurst5_2: number;
+  totalBurst5_3: number;
+  totalBurst5_4: number;
+  totalBurst10_2: number;
+  totalBurst10_3: number;
+  totalBurst10_4: number;
+  perMap: DmMapStat[];
+  sessions: DmSessionPoint[];
+}
+
 // === Computed stats ===
 
 export interface PlayerMatchStats {
@@ -241,6 +318,7 @@ export interface PlayerMatchStats {
   playerWins: number;
   opponentWins: number;
   won: boolean;
+  result?: MatchResult | null;
   modeFamily?: 'competitive' | 'deathmatch';
   score?: number;
   durationSeconds?: number;

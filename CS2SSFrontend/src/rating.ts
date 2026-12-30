@@ -9,6 +9,48 @@ export interface RatingExtras {
   clutchesWon?: number;
 }
 
+export interface RatingBreakdownItem {
+  label: string;
+  value: number;
+}
+
+export function calcRatingBreakdown(
+  kills: number,
+  deaths: number,
+  assists: number,
+  damage: number,
+  rounds: number,
+  extras: RatingExtras = {},
+): RatingBreakdownItem[] {
+  if (rounds <= 0) return [];
+  const kpr = kills / rounds;
+  const dpr = deaths / rounds;
+  const apr = assists / rounds;
+  const adr = damage / rounds;
+  const kast = (extras.kastRounds ?? 0) / rounds;
+  const tradeRate = (extras.tradeKills ?? 0) / rounds;
+  const multikillImpact = (
+    (extras.multikill2 ?? 0) * 0.025 +
+    (extras.multikill3 ?? 0) * 0.06 +
+    (extras.multikill4 ?? 0) * 0.11 +
+    (extras.multikill5 ?? 0) * 0.18
+  ) / rounds;
+  const clutchImpact = (extras.clutchesWon ?? 0) * 0.16 / rounds;
+  const clutchConversion = extras.clutchAttempts
+    ? Math.min(0.05, (extras.clutchesWon ?? 0) / extras.clutchAttempts * 0.05)
+    : 0;
+  return [
+    { label: 'KPR', value: Math.round((kpr - 0.72) * 0.52 * 100) / 100 },
+    { label: 'ADR', value: Math.round((adr - 75) / 100 * 0.42 * 100) / 100 },
+    { label: 'DPR', value: Math.round(-(dpr - 0.68) * 0.32 * 100) / 100 },
+    { label: 'APR', value: Math.round((apr - 0.18) * 0.14 * 100) / 100 },
+    { label: 'KAST', value: Math.round((kast - 0.70) * 0.30 * 100) / 100 },
+    { label: 'Trade', value: Math.round(tradeRate * 0.16 * 100) / 100 },
+    { label: 'Multi', value: Math.round(multikillImpact * 100) / 100 },
+    { label: 'Clutch', value: Math.round((clutchImpact + clutchConversion) * 100) / 100 },
+  ];
+}
+
 /**
  * Offline Rating 2.0. A 1.00 rating represents an approximately average round.
  * Core output is driven by kills, damage and deaths; KAST, support, multikills,
@@ -52,7 +94,7 @@ export function calcRating(
     + clutchImpact
     + clutchConversion;
 
-  return Math.round(Math.max(0, Math.min(3, rating)) * 100) / 100;
+  return Math.round(Math.max(0, rating) * 100) / 100;
 }
 
 export function calcKd(kills: number, deaths: number): number {

@@ -1,29 +1,23 @@
-import { useEffect, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { api } from '../api';
-import { calcRating } from '../rating';
-import type { MatchSummary } from '../types';
+import { toPlayerMatchStats } from '../matchStats';
+import type { MatchWithStats } from '../types';
 
 interface Props {
-  matches: MatchSummary[];
+  matches: MatchWithStats[];
   steamId: string;
 }
 
-export default function RatingTrendChart({ matches, steamId }: Props) {
-  const [data, setData] = useState<{ matchId: number; label: string; rating: number }[]>([]);
-
-  useEffect(() => {
-    if (matches.length === 0) return;
-    const recent = [...matches].reverse(); // chronological
-    Promise.all(recent.slice(-20).map(m => api.matchDetail(m.matchId))).then(details => {
-      setData(details.map((d, i) => {
-        const mp = d.matchPlayers.find(p => p.steamId === steamId);
-        if (!mp) return { matchId: d.match.matchId, label: `#${i + 1}`, rating: 0 };
-        const rating = calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed, mp);
-        return { matchId: d.match.matchId, label: `#${i + 1}`, rating };
-      }));
-    });
-  }, [matches, steamId]);
+export default function RatingTrendChart({ matches }: Props) {
+  const data = [...matches]
+    .filter(match => Boolean(match.playerTeam || match.playerInitialTeam))
+    .reverse()
+    .filter(match => match.roundsPlayed > 0)
+    .slice(-20)
+    .map((match, index) => ({
+      matchId: match.matchId,
+      label: `#${index + 1}`,
+      rating: toPlayerMatchStats(match).rating,
+    }));
 
   if (data.length === 0) return null;
 

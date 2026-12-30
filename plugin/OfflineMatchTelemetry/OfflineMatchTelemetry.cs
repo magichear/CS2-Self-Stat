@@ -49,6 +49,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private long _spawnEvents;
     private string _modeFamily = "competitive";
     private string _ruleset = "round_based";
+    private bool _balancedSession;
     private int _gameType;
     private int _gameMode;
     private bool _isDeathmatch;
@@ -56,7 +57,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private readonly List<DeathmatchLifeRecord> _deathmatchLives = [];
 
     public override string ModuleName => "OfflineMatchTelemetry";
-    public override string ModuleVersion => "0.8.0";
+    public override string ModuleVersion => "0.8.3";
     public override string ModuleAuthor => "CS2-Self-Stat";
     public override string ModuleDescription => "Offline bot match SQLite telemetry exporter";
 
@@ -72,6 +73,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
 
         _sqliteNativeLibrary = NativeLibrary.Load(Path.Combine(pluginDir, "e_sqlite3.dll"));
         InitializeDatabases();
+        CleanOrphanedMatches();
         Log("Database: {Database}", _databasePath);
         RegisterEventHandler<EventRoundStart>(OnRoundStart);
         RegisterEventHandler<EventRoundEnd>(OnRoundEnd);
@@ -119,7 +121,11 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
             _roundEndEvents++;
             _eventCallbacks++;
             if (_isDeathmatch) return HookResult.Continue;
-            if (_matchActive) WriteRoundSummary(_round, Team(@event.Winner), @event.Reason, "event");
+            // The round counter may already include the round that just ended (and a
+            // missed round start can leave _round stale), so pick the highest index
+            // either source agrees on; WriteRoundSummary deduplicates on write.
+            var round = Math.Max(_round, GetTotalRoundsPlayed() - 1);
+            if (_matchActive) WriteRoundSummary(round, Team(@event.Winner), @event.Reason, "event");
         }
         catch (Exception ex)
         {
@@ -244,7 +250,9 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
             }
 
             _lastObservedRounds = roundsPlayed;
-            _round = roundsPlayed;
+            // Do NOT advance _round here: pre-arming it to the next round number made a
+            // delayed round-end event rewrite the round the poll had just recorded under
+            // a fresh index (a phantom extra round row plus a doubled score count).
             SnapshotBase();
             StartEventRound();
         }
@@ -283,7 +291,14 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         if (_matchActive) return true;
         if (!IsValidMap(Server.MapName)) return false;
         DetectMode();
-        if (!_isDeathmatch && !HasBalancedPlayingRoster()) return false;
+        // A round-based session only needs both sides present to be meaningful.
+        // Team sizes may differ (e.g. 5v1 / 2v5 custom lineups); balanced sessions
+        // are still tagged so the panel can distinguish ordinary competitive.
+        if (!_isDeathmatch && !HasPlayingRoster()) return false;
+
+        _balancedSession = !_isDeathmatch && HasBalancedRoster();
+        if (!_isDeathmatch)
+            _ruleset = _balancedSession ? "round_based" : "round_based_unbalanced";
 
         _matchStartedAt = DateTimeOffset.UtcNow;
         _matchMap = Server.MapName;
@@ -455,13 +470,28 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private void WriteRoundSummary(int round, string? winner, int? endReason, string source)
     {
         if (round <= _lastWrittenRound) return;
-        if (!_roundRosterReady) return;
+        if (winner != "CT" && winner != "T")
+        {
+            // RoundEnd can fire during warmup/match start with no winning side. Recording
+            // it as round 0 creates a phantom row and inflates the stored rounds_played.
+            Log("Round {Round}: match={MatchId} ignored without winner ({Source})",
+                round, _currentMatchId, source);
+            _eventRoundActive = false;
+            _roundRosterReady = false;
+            return;
+        }
+        // A round whose roster never settled used to be dropped outright here. Record it
+        // anyway: FixedTeamForSide falls back to a deterministic identity so the win is
+        // never silently lost from team_a_score/team_b_score.
         FinalizeEventRound(winner);
-        if (winner == "CT") _ctScore++;
-        if (winner == "T") _tScore++;
         var winnerIdentity = FixedTeamForSide(winner);
-        if (winnerIdentity == "A") _teamAScore++;
-        if (winnerIdentity == "B") _teamBScore++;
+        // Derived up front so the INSERT carries the post-round running score, but the
+        // shared counters only move after a successful commit. A failed write can then be
+        // retried by the poll/event fallback without double counting a win.
+        var ctScore = _ctScore + (winner == "CT" ? 1 : 0);
+        var tScore = _tScore + (winner == "T" ? 1 : 0);
+        var teamAScore = _teamAScore + (winnerIdentity == "A" ? 1 : 0);
+        var teamBScore = _teamBScore + (winnerIdentity == "B" ? 1 : 0);
 
         var players = CapturePlayers();
         using var connection = OpenConnection();
@@ -483,10 +513,10 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
             roundCommand.Parameters.AddWithValue("$source", source);
             roundCommand.Parameters.AddWithValue("$winnerTeam", (object?)winner ?? DBNull.Value);
             roundCommand.Parameters.AddWithValue("$endReason", (object?)endReason ?? DBNull.Value);
-            roundCommand.Parameters.AddWithValue("$ctScore", _ctScore);
-            roundCommand.Parameters.AddWithValue("$tScore", _tScore);
-            roundCommand.Parameters.AddWithValue("$teamAScore", _teamAScore);
-            roundCommand.Parameters.AddWithValue("$teamBScore", _teamBScore);
+            roundCommand.Parameters.AddWithValue("$ctScore", ctScore);
+            roundCommand.Parameters.AddWithValue("$tScore", tScore);
+            roundCommand.Parameters.AddWithValue("$teamAScore", teamAScore);
+            roundCommand.Parameters.AddWithValue("$teamBScore", teamBScore);
             var roundId = Convert.ToInt64(roundCommand.ExecuteScalar());
 
             foreach (var player in players)
@@ -538,13 +568,31 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
             }
             transaction.Commit();
         }
+        catch (SqliteException ex) when (ex.SqliteExtendedErrorCode == 2067 || ex.SqliteErrorCode == 19)
+        {
+            // UNIQUE (match_id, round_number) fired: this round is already on disk (the
+            // event and poll fallback raced earlier). Leave the counters alone - the
+            // write that won the race already accounted for them.
+            transaction.Rollback();
+            Log("Round {Round}: match={MatchId} already recorded, skipping duplicate ({Source})",
+                round, _currentMatchId, source);
+            _lastWrittenRound = round;
+            _eventRoundActive = false;
+            _roundRosterReady = false;
+            return;
+        }
         catch
         {
             transaction.Rollback();
             throw;
         }
 
+        _ctScore = ctScore;
+        _tScore = tScore;
+        _teamAScore = teamAScore;
+        _teamBScore = teamBScore;
         _lastWrittenRound = round;
+        AccumulateMatchEventStats();
         CachePlayers(players);
         SnapshotBase();
         _eventRoundActive = false;
@@ -585,7 +633,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                 rounds_played INTEGER,
                 ct_score INTEGER NOT NULL DEFAULT 0,
                 t_score INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL CHECK (status IN ('in_progress', 'completed'))
+                status TEXT NOT NULL CHECK (status IN ('in_progress', 'completed', 'abandoned'))
             );
             CREATE TABLE IF NOT EXISTS rounds (
                 round_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -711,6 +759,42 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         alter.ExecuteNonQuery();
     }
 
+    private void CleanOrphanedMatches()
+    {
+        try
+        {
+            using var connection = OpenConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE matches
+                SET status = 'abandoned', ended_at = $now, end_reason = 'INTERRUPTED'
+                WHERE status = 'in_progress';
+                """;
+            command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            command.ExecuteNonQuery();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[OMT] CleanOrphanedMatches failed; may be an older DB schema");
+            try
+            {
+                using var connection = OpenConnection();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    UPDATE matches
+                    SET status = 'completed', ended_at = $now, end_reason = 'ABANDONED'
+                    WHERE status = 'in_progress';
+                    """;
+                command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                command.ExecuteNonQuery();
+            }
+            catch (Exception ex2)
+            {
+                Logger.LogError(ex2, "[OMT] CleanOrphanedMatches fallback also failed");
+            }
+        }
+    }
+
     private SqliteConnection OpenConnection()
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -724,6 +808,12 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
 
     public override void Unload(bool hotReload)
     {
+        if (_matchActive)
+        {
+            try { FinalizeMatch("PLUGIN_UNLOAD"); }
+            catch (Exception ex) { Logger.LogError(ex, "[OMT] Unload finalize error"); }
+        }
+
         if (_sqliteNativeLibrary != IntPtr.Zero)
         {
             NativeLibrary.Free(_sqliteNativeLibrary);
@@ -759,8 +849,10 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         _tClutch = null;
         _ctClutch = null;
         _eventRoundActive = false;
+        _roundRosterReady = false;
         _modeFamily = "competitive";
         _ruleset = "round_based";
+        _balancedSession = false;
         _gameType = 0;
         _gameMode = 1;
         _isDeathmatch = false;
@@ -990,21 +1082,75 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
             if (player.Team == CsTeam.CounterTerrorist) _teamAPlayers.Add(PlayerId(player));
             if (player.Team == CsTeam.Terrorist) _teamBPlayers.Add(PlayerId(player));
         }
-        _fixedTeamsReady = _teamAPlayers.Count > 0 && _teamAPlayers.Count == _teamBPlayers.Count;
+        _fixedTeamsReady = _teamAPlayers.Count > 0 && _teamBPlayers.Count > 0;
     }
 
-    private string? FixedTeamForSide(string? side)
+    /// <summary>
+    /// Lineup injection (TeamLineupInjector / PlusMatchCoordinator) kicks the placeholder
+    /// bots and adds the real roster after the initial capture, which used to leave every
+    /// newcomer outside both identity sets: their side's majority vote tied at 0:0 and
+    /// their round wins were dropped. Anchor newcomers to the identity their current side
+    /// already resolves to (the opposite of the other side when only one side is known,
+    /// the CT=A / T=B convention otherwise).
+    /// </summary>
+    private void AbsorbUnknownPlayers(IEnumerable<CCSPlayerController> players)
     {
-        return side == "CT" ? _roundCtTeam : side == "T" ? _roundTTeam : null;
+        var roster = players.ToList();
+        string? SideIdentity(CsTeam side) => IdentityFor(roster
+            .Where(player => player.Team == side)
+            .Select(PlayerId));
+
+        var ctIdentity = SideIdentity(CsTeam.CounterTerrorist);
+        var tIdentity = SideIdentity(CsTeam.Terrorist);
+        if (ctIdentity is null && tIdentity is not null) ctIdentity = Opposite(tIdentity);
+        if (tIdentity is null && ctIdentity is not null) tIdentity = Opposite(ctIdentity);
+        if (ctIdentity == tIdentity) tIdentity = Opposite(ctIdentity);
+        ctIdentity ??= "A";
+        tIdentity ??= "B";
+
+        foreach (var player in roster)
+        {
+            var id = PlayerId(player);
+            if (_teamAPlayers.Contains(id) || _teamBPlayers.Contains(id)) continue;
+            var identity = player.Team == CsTeam.CounterTerrorist ? ctIdentity : tIdentity;
+            if (identity == "A") _teamAPlayers.Add(id);
+            else _teamBPlayers.Add(id);
+        }
+        _fixedTeamsReady = _teamAPlayers.Count > 0 && _teamBPlayers.Count > 0;
     }
 
-    private string? FixedTeamForPlayers(IEnumerable<CCSPlayerController> sidePlayers)
+    private string? IdentityFor(IEnumerable<string> playerIds)
     {
-        var players = sidePlayers.Select(PlayerId).ToList();
+        var players = playerIds.ToList();
         var teamACount = players.Count(_teamAPlayers.Contains);
         var teamBCount = players.Count(_teamBPlayers.Contains);
         return teamACount > teamBCount ? "A" : teamBCount > teamACount ? "B" : null;
     }
+
+    private string? FixedTeamForSide(string? side)
+    {
+        // Exactly two lineups exist, so a decided vote on one side determines the other,
+        // and with no vote at all the start-of-match CT=A / T=B convention applies. A
+        // decided round winner must never map to null: those wins silently vanished from
+        // both counters (the opponent score stuck at zero after roster churn) while the
+        // round rows still recorded them.
+        return side switch
+        {
+            "CT" => _roundCtTeam ?? Opposite(_roundTTeam) ?? "A",
+            "T" => _roundTTeam ?? Opposite(_roundCtTeam) ?? "B",
+            _ => null,
+        };
+    }
+
+    private static string? Opposite(string? identity) => identity switch
+    {
+        "A" => "B",
+        "B" => "A",
+        _ => null,
+    };
+
+    private string? FixedTeamForPlayers(IEnumerable<CCSPlayerController> sidePlayers)
+        => IdentityFor(sidePlayers.Select(PlayerId));
 
     private void OnStatusCommand(CCSPlayerController? player, CommandInfo command)
     {
@@ -1056,10 +1202,21 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
             && clutchState.Alive)
             clutchState.ClutchWon = true;
 
-        foreach (var (id, state) in _roundState)
+        foreach (var state in _roundState.Values)
         {
             state.Survived = state.Participated && !state.Died;
             state.Kast = state.Kills > 0 || state.Assisted || state.Survived || state.Traded;
+        }
+    }
+
+    /// <summary>
+    /// Folds the finalized round into the match-level event counters. Called only after
+    /// the round row is committed so a retried (failed) write cannot double count.
+    /// </summary>
+    private void AccumulateMatchEventStats()
+    {
+        foreach (var (id, state) in _roundState)
+        {
             var stats = _matchEventStats.GetValueOrDefault(id) ?? new();
             _matchEventStats[id] = stats;
             if (state.Kast) stats.KastRounds++;
@@ -1119,11 +1276,26 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private static string PlayerId(CCSPlayerController player) => player.SteamID.ToString();
     private static IEnumerable<CCSPlayerController> PlayingPlayers() => Utilities
         .FindAllEntitiesByDesignerName<CCSPlayerController>("cs_player_controller").Where(IsPlaying);
-    private static bool HasBalancedPlayingRoster()
+    private static (int Terrorists, int CounterTerrorists) PlayingRosterCounts()
     {
         var players = PlayingPlayers().ToList();
-        var terrorists = players.Count(player => player.Team == CsTeam.Terrorist);
-        var counterTerrorists = players.Count(player => player.Team == CsTeam.CounterTerrorist);
+        return (
+            players.Count(player => player.Team == CsTeam.Terrorist),
+            players.Count(player => player.Team == CsTeam.CounterTerrorist)
+        );
+    }
+
+    /// <summary>Both teams have at least one playing member (balanced or not).</summary>
+    private static bool HasPlayingRoster()
+    {
+        var (terrorists, counterTerrorists) = PlayingRosterCounts();
+        return terrorists > 0 && counterTerrorists > 0;
+    }
+
+    /// <summary>Both teams are present with an equal number of playing members.</summary>
+    private static bool HasBalancedRoster()
+    {
+        var (terrorists, counterTerrorists) = PlayingRosterCounts();
         return terrorists > 0 && terrorists == counterTerrorists;
     }
 
@@ -1172,9 +1344,10 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         {
             var terrorists = current.Values.Count(x => x.Team == CsTeam.Terrorist);
             var counterTerrorists = current.Values.Count(x => x.Team == CsTeam.CounterTerrorist);
-            if (terrorists > 0 && terrorists == counterTerrorists)
+            if (terrorists > 0 && counterTerrorists > 0)
             {
                 CaptureInitialTeams(current.Values);
+                AbsorbUnknownPlayers(current.Values);
                 foreach (var player in current.Values) GetRoundState(player).Team = player.Team;
                 _roundCtTeam = FixedTeamForPlayers(current.Values.Where(x => x.Team == CsTeam.CounterTerrorist));
                 _roundTTeam = FixedTeamForPlayers(current.Values.Where(x => x.Team == CsTeam.Terrorist));

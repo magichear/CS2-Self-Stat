@@ -1,37 +1,78 @@
-import { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import { api } from '../api';
-import { calcRating } from '../rating';
 import { mapLabel } from '../maps';
-import type { MatchSummary } from '../types';
+import { calcRating } from '../rating';
+import type { MatchWithStats } from '../types';
 
-interface Props { matches: MatchSummary[]; steamId: string; }
+interface Props {
+  matches: MatchWithStats[];
+  steamId: string;
+}
 
-export default function MapPerformanceChart({ matches, steamId }: Props) {
-  const [data, setData] = useState<{ map: string; rating: number }[]>([]);
-
-  useEffect(() => {
-    if (matches.length === 0) return;
-    const mapGroups = new Map<string, MatchSummary[]>();
-    for (const m of matches) {
-      const arr = mapGroups.get(m.map) || [];
-      arr.push(m);
-      mapGroups.set(m.map, arr);
-    }
-    const recent = [...mapGroups.entries()].slice(0, 5);
-    Promise.all(recent.map(([map, ms]) =>
-      Promise.all(ms.map(m => api.matchDetail(m.matchId))).then(details => {
-        let totalRating = 0, count = 0;
-        for (const d of details) {
-          const mp = d.matchPlayers.find(p => p.steamId === steamId);
-          if (!mp) continue;
-          totalRating += calcRating(mp.totalKills, mp.totalDeaths, mp.totalAssists, mp.totalDamage, mp.totalHeadshotKills, d.match.roundsPlayed, mp);
-          count++;
-        }
-        return { map: mapLabel(map), rating: count > 0 ? Math.round(totalRating / count * 100) / 100 : 0 };
-      })
-    )).then(results => setData(results));
-  }, [matches, steamId]);
+export default function MapPerformanceChart({ matches }: Props) {
+  const groups = new Map<string, {
+    kills: number;
+    deaths: number;
+    assists: number;
+    damage: number;
+    headshots: number;
+    rounds: number;
+    kastRounds: number;
+    tradeKills: number;
+    multikill2: number;
+    multikill3: number;
+    multikill4: number;
+    multikill5: number;
+    clutchAttempts: number;
+    clutchesWon: number;
+  }>();
+  for (const match of matches) {
+    if (match.roundsPlayed <= 0 || (!match.playerTeam && !match.playerInitialTeam)) continue;
+    const group = groups.get(match.map) ?? {
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      damage: 0,
+      headshots: 0,
+      rounds: 0,
+      kastRounds: 0,
+      tradeKills: 0,
+      multikill2: 0,
+      multikill3: 0,
+      multikill4: 0,
+      multikill5: 0,
+      clutchAttempts: 0,
+      clutchesWon: 0,
+    };
+    group.kills += match.playerKills;
+    group.deaths += match.playerDeaths;
+    group.assists += match.playerAssists;
+    group.damage += match.playerDamage;
+    group.headshots += match.playerHeadshots;
+    group.rounds += match.roundsPlayed;
+    group.kastRounds += match.playerKastRounds;
+    group.tradeKills += match.playerTradeKills;
+    group.multikill2 += match.playerMk2;
+    group.multikill3 += match.playerMk3;
+    group.multikill4 += match.playerMk4;
+    group.multikill5 += match.playerMk5;
+    group.clutchAttempts += match.playerClutchAttempts;
+    group.clutchesWon += match.playerClutchesWon;
+    groups.set(match.map, group);
+  }
+  const data = [...groups.entries()]
+    .map(([map, group]) => ({
+      map: mapLabel(map),
+      rating: calcRating(
+        group.kills,
+        group.deaths,
+        group.assists,
+        group.damage,
+        group.headshots,
+        group.rounds,
+        group,
+      ),
+    }))
+    .sort((a, b) => b.rating - a.rating);
 
   if (data.length === 0) return null;
 
